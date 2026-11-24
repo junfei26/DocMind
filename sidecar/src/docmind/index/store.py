@@ -1,6 +1,8 @@
-"""本地索引：扫描 / 元数据 / 文本缓存 / 关键词检索。
+"""本地索引：扫描 / 元数据（index.db）/ 文本缓存 / 关键词检索。
 
-M0 用 index.json + 明文缓存，M1 换 sqlite-vec + FTS5（docs/adr/0001-m0-scope.md）。
+P0-2 起文件元数据落 SQLite（docs/db-schema.md，替代 M0 的 index.json）；
+全文缓存放 index/text/ 下的纯文本（解析中间产物，可安全删除）。
+结构化切块与向量检索在 P1-2 接入（chunks / fts_chunks 表已就绪）。
 """
 
 from __future__ import annotations
@@ -9,13 +11,16 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import threading
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..errors import E_NOT_FOUND, E_STORAGE_FULL, DocMindError
+from ..errors import E_NOT_FOUND, DocMindError
 from ..ingest import text as text_ingest
+from .migrate import apply_migrations, now_string
 
 SKIP_DIR_NAMES = {
     "node_modules",
@@ -112,40 +117,75 @@ class JobRegistry:
 
 
 def doc_id_for(root_id: str, rel_path: str) -> str:
-    return hashlib.sha1(f"{root_id}|{rel_path}".encode("utf-8")).hexdigest()
+    # sha1 是 §7.3 chunk_id 契约的一部分（可复现、非加密用途），此处无安全语义。
+    return hashlib.sha1(f"{root_id}|{rel_path}".encode()).hexdigest()  # noqa: S324
 
 
 class IndexStore:
-    """文件元数据 + 文本缓存 + 检索。"""
+    """文件元数据（index.db）+ 文本缓存（index/text/）+ 检索。"""
 
     def __init__(self, data_dir: Path) -> None:
         self.root = data_dir / "index"
         self.text_dir = self.root / "text"
-        self.meta_path = self.root / "index.json"
+        self.db_path = self.root / "index.db"
+        self.legacy_meta_path = self.root / "index.json"
         self._lock = threading.Lock()
-        self._meta: dict[str, Any] = {"version": 1, "files": {}}
         self.root.mkdir(parents=True, exist_ok=True)
         self.text_dir.mkdir(parents=True, exist_ok=True)
-        self._load()
 
-    # ---- 持久化 ---------------------------------------------------------
-    def _load(self) -> None:
-        if not self.meta_path.exists():
+        # autocommit：迁移器与业务各自控制事务边界
+        self._db = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._db.isolation_level = None
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA busy_timeout=5000")
+        self._db.execute("PRAGMA foreign_keys=ON")
+        apply_migrations(self._db)
+        self._import_legacy()
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    # ---- 旧数据迁移 ------------------------------------------------------
+    def _import_legacy(self) -> None:
+        """把 M0 的 index.json 导入空库（尽力而为）；文本缓存目录沿用，doc_id 不变。"""
+        if not self.legacy_meta_path.exists():
+            return
+        count = self._db.execute("SELECT COUNT(*) FROM files").fetchone()[0]
+        if count:
             return
         try:
-            self._meta = json.loads(self.meta_path.read_text(encoding="utf-8"))
+            meta = json.loads(self.legacy_meta_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            self._meta = {"version": 1, "files": {}}
-
-    def _save(self) -> None:
-        tmp = self.meta_path.with_suffix(".json.tmp")
+            return
+        files = meta.get("files") if isinstance(meta, dict) else None
+        if not isinstance(files, dict):
+            return
+        self._db.execute("BEGIN")
         try:
-            tmp.write_text(
-                json.dumps(self._meta, ensure_ascii=False, indent=1), encoding="utf-8"
-            )
-            tmp.replace(self.meta_path)
-        except OSError as exc:
-            raise DocMindError(E_STORAGE_FULL, "写入索引失败", details={"err": str(exc)}) from exc
+            for doc_id, item in files.items():
+                if not isinstance(item, dict) or not doc_id:
+                    continue
+                mtime_ns = int(float(item.get("mtime", 0)) * 1e9)
+                self._db.execute(
+                    """INSERT OR IGNORE INTO files
+                         (doc_id, root_id, rel_path, abs_path, ext, size, mtime_ns, indexed_at)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        str(doc_id),
+                        str(item.get("root_id", "")),
+                        str(item.get("rel_path", "")),
+                        str(item.get("abs_path", "")),
+                        str(item.get("ext", "")),
+                        int(item.get("size", 0)),
+                        mtime_ns,
+                        now_string(),
+                    ),
+                )
+            self._db.execute("COMMIT")
+        except Exception:
+            self._db.execute("ROLLBACK")
+            raise
 
     # ---- 扫描 -----------------------------------------------------------
     def scan(self, roots: list[RootSpec], jobs: JobRegistry, job_id: str) -> None:
@@ -157,10 +197,10 @@ class IndexStore:
             rel = _rel(root.path, abs_path)
             jobs.update(job_id, file=rel)
             try:
-                text, encoding = text_ingest.read_text(abs_path)
+                text, _encoding = text_ingest.read_text(abs_path)
             except (OSError, ValueError) as exc:
                 jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
-                jobs.add_reason(f"解析失败 {rel}: {type(exc).__name__}")
+                jobs.add_reason(job_id, f"解析失败 {rel}: {type(exc).__name__}")
                 jobs.update(job_id, done=index)
                 continue
 
@@ -169,22 +209,27 @@ class IndexStore:
                 (self.text_dir / f"{doc_id}.txt").write_text(text, encoding="utf-8")
             except OSError:
                 jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
-                jobs.add_reason(f"写入缓存失败 {rel}")
+                jobs.add_reason(job_id, f"写入缓存失败 {rel}")
                 jobs.update(job_id, done=index)
                 continue
 
+            try:
+                stat = abs_path.stat()
+            except OSError:
+                stat = None
+            size = stat.st_size if stat else 0
+            mtime_ns = stat.st_mtime_ns if stat else 0
+
             with self._lock:
-                self._meta["files"][doc_id] = {
-                    "root_id": root.id,
-                    "rel_path": rel,
-                    "abs_path": str(abs_path),
-                    "display_name": abs_path.name,
-                    "ext": abs_path.suffix.lower(),
-                    "size": abs_path.stat().st_size,
-                    "mtime": abs_path.stat().st_mtime,
-                    "chars": len(text),
-                    "encoding": encoding,
-                }
+                self._upsert_file(
+                    doc_id=doc_id,
+                    root_id=root.id,
+                    rel_path=rel,
+                    abs_path=str(abs_path),
+                    ext=abs_path.suffix.lower(),
+                    size=size,
+                    mtime_ns=mtime_ns,
+                )
             jobs.update(
                 job_id,
                 indexed=_get_int(jobs, job_id, "indexed") + 1,
@@ -192,18 +237,42 @@ class IndexStore:
                 stage="persist",
             )
 
-        with self._lock:
-            self._save()
         jobs.update(job_id, stage="done", state="done", file="")
 
+    def _upsert_file(
+        self,
+        doc_id: str,
+        root_id: str,
+        rel_path: str,
+        abs_path: str,
+        ext: str,
+        size: int,
+        mtime_ns: int,
+    ) -> None:
+        self._db.execute(
+            """INSERT INTO files
+                 (doc_id, root_id, rel_path, abs_path, ext, size, mtime_ns, indexed_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(doc_id) DO UPDATE SET
+                 root_id = excluded.root_id,
+                 rel_path = excluded.rel_path,
+                 abs_path = excluded.abs_path,
+                 ext = excluded.ext,
+                 size = excluded.size,
+                 mtime_ns = excluded.mtime_ns,
+                 indexed_at = excluded.indexed_at,
+                 deleted_at = NULL""",
+            (doc_id, root_id, rel_path, abs_path, ext, size, mtime_ns, now_string()),
+        )
+
     def _collect(
-        self, roots: list[RootSpec], jobs: JobRegistry, job_id: str
+        self, roots: Iterable[RootSpec], jobs: JobRegistry, job_id: str
     ) -> list[tuple[RootSpec, Path]]:
         out: list[tuple[RootSpec, Path]] = []
         for root in roots:
             base = Path(root.path)
             if not base.exists():
-                jobs.add_reason(f"根目录不存在: {root.display_name or base.name}")
+                jobs.add_reason(job_id, f"根目录不存在: {root.display_name or base.name}")
                 continue
             if base.is_file():
                 self._check_file(root, base, jobs, job_id, out)
@@ -229,9 +298,9 @@ class IndexStore:
             return
         jobs.update(job_id, skipped=_get_int(jobs, job_id, "skipped") + 1)
         if kind in ("pending", "media"):
-            jobs.add_reason(f"待支持格式 {rel}（{path.suffix}，M1 接入解析器）")
+            jobs.add_reason(job_id, f"待支持格式 {rel}（{path.suffix}，M1 接入解析器）")
         else:
-            jobs.add_reason(f"不在白名单 {rel}（{path.suffix or '无扩展名'}）")
+            jobs.add_reason(job_id, f"不在白名单 {rel}（{path.suffix or '无扩展名'}）")
 
     # ---- 检索 -----------------------------------------------------------
     def search(self, question: str, root_ids: list[str], top_k: int) -> list[dict[str, Any]]:
@@ -241,12 +310,21 @@ class IndexStore:
         total_chars = sum(len(t) for t in terms) or 1
 
         with self._lock:
-            files = dict(self._meta["files"])
+            if root_ids:
+                # 占位符全部是 "?"，实际值经参数绑定传入（S608 noqa）
+                placeholders = ",".join("?" for _ in root_ids)
+                sql = (
+                    "SELECT doc_id, root_id, rel_path, abs_path FROM files "  # noqa: S608
+                    f"WHERE deleted_at IS NULL AND root_id IN ({placeholders})"  # noqa: S608
+                )
+                rows = self._db.execute(sql, list(root_ids)).fetchall()
+            else:
+                rows = self._db.execute(
+                    "SELECT doc_id, root_id, rel_path, abs_path FROM files WHERE deleted_at IS NULL"
+                ).fetchall()
 
         hits: list[dict[str, Any]] = []
-        for doc_id, meta in files.items():
-            if root_ids and meta["root_id"] not in root_ids:
-                continue
+        for doc_id, root_id, rel_path, abs_path in rows:
             text_path = self.text_dir / f"{doc_id}.txt"
             if not text_path.exists():
                 continue
@@ -284,9 +362,11 @@ class IndexStore:
                 {
                     "score": score,
                     "doc_id": doc_id,
+                    "root_id": root_id,
+                    "rel_path": rel_path,
+                    "abs_path": abs_path,
                     "snippet": snippet,
                     "line": line,
-                    "meta": meta,
                 }
             )
 
@@ -299,17 +379,17 @@ class IndexStore:
 
         out: list[dict[str, Any]] = []
         for i, hit in enumerate(top, start=1):
-            meta = hit["meta"]
+            abs_path = hit["abs_path"]
             out.append(
                 {
                     "index": i,
                     "chunk_id": f"{hit['doc_id']}#L{hit['line']}",
-                    "root_id": meta["root_id"],
-                    "rel_path": meta["rel_path"],
-                    "abs_path": meta["abs_path"],
-                    "display_name": meta["display_name"],
+                    "root_id": hit["root_id"],
+                    "rel_path": hit["rel_path"],
+                    "abs_path": abs_path,
+                    "display_name": Path(abs_path).name,
                     "locator": f"line:{hit['line']}",
-                    "title_path": meta["display_name"],
+                    "title_path": Path(abs_path).name,
                     "snippet": hit["snippet"],
                     "score": round(min(hit["score"] / max_score, 1.0), 3),
                 }
@@ -318,7 +398,10 @@ class IndexStore:
 
     def stats(self) -> dict[str, int]:
         with self._lock:
-            return {"files": len(self._meta["files"])}
+            row = self._db.execute(
+                "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL"
+            ).fetchone()
+        return {"files": int(row[0]) if row else 0}
 
 
 def _get_int(jobs: JobRegistry, job_id: str, key: str) -> int:
