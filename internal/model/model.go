@@ -1,0 +1,83 @@
+// Package model 存放跨进程共享的 DTO。JSON 一律 snake_case（AGENTS.md §4.1）。
+package model
+
+// TimestampLayout 是传输层统一时间格式：UTC RFC3339 带毫秒。
+const TimestampLayout = "2006-01-02T15:04:05.000Z"
+
+// Root 是一个已授权的文件或文件夹，是索引的边界。
+// 时间字段用字符串而不是 time.Time：Wails 无法把 time.Time 映射成 TS 类型，
+// 且 AGENTS.md §4.1 要求传输层统一 UTC RFC3339。
+type Root struct {
+	ID          string  `json:"id"`
+	Path        string  `json:"path"`
+	DisplayName string  `json:"display_name"`
+	IsDir       bool    `json:"is_dir"`
+	FileCount   int     `json:"file_count"`
+	IndexedAt   *string `json:"indexed_at,omitempty"`
+	CreatedAt   string  `json:"created_at"`
+}
+
+// Citation 是答案引用的唯一定义（AGENTS.md §7.4）。
+type Citation struct {
+	Index       int     `json:"index"`
+	ChunkID     string  `json:"chunk_id"`
+	RootID      string  `json:"root_id"`
+	RelPath     string  `json:"rel_path"`
+	AbsPath     string  `json:"abs_path"`
+	DisplayName string  `json:"display_name"`
+	Locator     string  `json:"locator"`
+	TitlePath   string  `json:"title_path"`
+	Snippet     string  `json:"snippet"`
+	Score       float64 `json:"score"`
+}
+
+// QueryRequest 是 P1 → P2 的提问请求。
+type QueryRequest struct {
+	TraceID string   `json:"trace_id"`
+	RootIDs []string `json:"root_ids"`
+	Question string  `json:"question"`
+	TopK    int      `json:"top_k,omitempty"`
+}
+
+// QueryEvent 是 P2 SSE 单条事件。
+type QueryEvent struct {
+	Type         string     `json:"type"`
+	Text         string     `json:"text,omitempty"`
+	Message      string     `json:"message,omitempty"`
+	Citations    []Citation `json:"citations,omitempty"`
+	NoHit        bool       `json:"no_hit,omitempty"`
+	FinishReason string     `json:"finish_reason,omitempty"`
+	M0           bool       `json:"m0,omitempty"`
+}
+
+// Job 是索引任务状态。
+type Job struct {
+	ID      string   `json:"job_id"`
+	State   string   `json:"state"`
+	Stage   string   `json:"stage"`
+	Done    int      `json:"done"`
+	Total   int      `json:"total"`
+	Indexed int      `json:"indexed"`
+	Skipped int      `json:"skipped"`
+	Failed  int      `json:"failed"`
+	Reasons []string `json:"reasons,omitempty"`
+	File    string   `json:"file,omitempty"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// Health 是 /healthz 响应。
+type Health struct {
+	Status  string  `json:"status"`
+	PID     int     `json:"pid"`
+	Version string  `json:"version"`
+	UptimeS float64 `json:"uptime_s"`
+}
+
+// Capabilities 是引擎能力自述。
+type Capabilities struct {
+	API            string   `json:"api"`
+	Version        string   `json:"version"`
+	Extensions     []string `json:"extensions"`
+	ModelState     string   `json:"model_state"`
+	LLMConfigured  bool     `json:"llm_configured"`
+}
