@@ -1,0 +1,26 @@
+# 构建产物
+build/bin/
+frontend/dist/
+frontend/wailsjs/
+
+# 依赖
+node_modules/
+
+# 本地缓存与临时数据（工具链缓存放到仓库内，见 scripts/env.ps1）
+.cache/
+.devdata/
+.acl-report/
+*.log
+
+# Python
+sidecar/**/__pycache__/
+sidecar/.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# 编辑器
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

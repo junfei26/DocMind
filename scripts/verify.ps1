@@ -1,0 +1,170 @@
+﻿#!/usr/bin/env pwsh
+# 唯验收门禁：对应 AGENTS.md §9。任何 [FAIL] 都会让退出码非 0。
+# [SKIP] 表示当前环境缺少该步骤所需的工具（原因会打印），不计入失败。
+[CmdletBinding()]
+param(
+    [switch]$SkipWailsBuild,
+    [switch]$SkipNodeBuild
+)
+
+$ErrorActionPreference = 'Continue'
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+. (Join-Path $PSScriptRoot 'env.ps1')
+
+$script:failed = @()
+$script:skipped = @()
+$script:passed = 0
+
+function Invoke-Step {
+    param([string]$Name, [scriptblock]$Action)
+
+    Write-Host ""
+    Write-Host "=== $Name" -ForegroundColor Cyan
+    & $Action
+    $code = $LASTEXITCODE
+    if ($code -eq 0) {
+        Write-Host "[OK]   $Name" -ForegroundColor Green
+        $script:passed++
+    }
+    else {
+        Write-Host "[FAIL] $Name (exit $code)" -ForegroundColor Red
+        $script:failed += $Name
+    }
+}
+
+function Skip-Step {
+    param([string]$Name, [string]$Reason)
+    Write-Host ""
+    Write-Host "[SKIP] $Name —— $Reason" -ForegroundColor Yellow
+    $script:skipped += "$Name ($Reason)"
+}
+
+function Test-Tool {
+    param([string]$Name)
+    return [bool](Get-Command $Name -ErrorAction SilentlyContinue)
+}
+
+# ---- P1 Go ----------------------------------------------------------------
+Invoke-Step 'go build ./...' { go build ./... }
+Invoke-Step 'go vet ./...' { go vet ./... }
+
+if (Test-Tool 'golangci-lint') {
+    Invoke-Step 'golangci-lint run' { golangci-lint run ./... }
+}
+else {
+    Skip-Step 'golangci-lint run' '未安装 golangci-lint'
+}
+
+# 说明：CGO_ENABLED=0 时 Windows 不支持 -race，故不启用数据竞争检测（见 ADR 0001）
+Invoke-Step 'go test ./...' { go test ./... -count=1 }
+
+# ---- P3 前端 --------------------------------------------------------------
+if (Test-Tool 'npm') {
+    Invoke-Step 'frontend: npm install' {
+        Push-Location (Join-Path $root 'frontend')
+        npm install --no-audit --no-fund
+        Pop-Location
+    }
+    Invoke-Step 'frontend: typecheck (vue-tsc)' {
+        Push-Location (Join-Path $root 'frontend')
+        npm run typecheck
+        Pop-Location
+    }
+    if (-not $SkipNodeBuild) {
+        Invoke-Step 'frontend: build (vite)' {
+            Push-Location (Join-Path $root 'frontend')
+            npm run build
+            Pop-Location
+        }
+    }
+}
+else {
+    Skip-Step 'frontend' '未安装 npm'
+}
+
+Skip-Step 'frontend: eslint' 'M1 接入 eslint'
+Skip-Step 'frontend: vitest' 'M1 接入 vitest'
+
+# ---- P2 引擎 --------------------------------------------------------------
+if (Test-Tool 'python') {
+    Invoke-Step 'python: compileall' { python -m compileall -q (Join-Path $root 'sidecar\src') }
+    if (python -c "import pytest" 2>$null) {
+        Invoke-Step 'python: pytest' {
+            Push-Location (Join-Path $root 'sidecar')
+            python -m pytest -q
+            Pop-Location
+        }
+    }
+    else {
+        Skip-Step 'python: pytest' '当前解释器未安装 pytest'
+    }
+    if (Test-Tool 'ruff') {
+        Invoke-Step 'python: ruff' { ruff check (Join-Path $root 'sidecar\src') }
+    }
+    else {
+        Skip-Step 'python: ruff' '未安装 ruff'
+    }
+    if (Test-Tool 'mypy') {
+        Invoke-Step 'python: mypy' {
+            Push-Location (Join-Path $root 'sidecar')
+            mypy src
+            Pop-Location
+        }
+    }
+    else {
+        Skip-Step 'python: mypy' '未安装 mypy'
+    }
+}
+else {
+    Skip-Step 'python' '未安装 python'
+}
+
+# ---- 契约一致性 ------------------------------------------------------------
+Invoke-Step 'check-openapi' { & (Join-Path $PSScriptRoot 'check-openapi.ps1') }
+
+# ---- 构建 ----------------------------------------------------------------
+if (-not $SkipWailsBuild) {
+    if (Test-Tool 'wails') {
+        Invoke-Step 'wails build' { wails build -clean -platform windows/amd64 }
+    }
+    else {
+        Skip-Step 'wails build' '未安装 wails CLI'
+    }
+}
+
+# ---- 端到端冒烟 ----------------------------------------------------------
+$exe = Join-Path $root 'build\bin\DocMind.exe'
+if (Test-Path $exe) {
+    Invoke-Step 'smoke' { & (Join-Path $PSScriptRoot 'smoke.ps1') }
+}
+else {
+    Skip-Step 'smoke' '尚未构建 build\bin\DocMind.exe'
+}
+
+# ---- 依赖审计 ------------------------------------------------------------
+if (Test-Tool 'govulncheck') {
+    Invoke-Step 'govulncheck' { govulncheck ./... }
+}
+else {
+    Skip-Step 'govulncheck' '未安装 govulncheck'
+}
+Skip-Step 'pip-audit' 'M1 引入第三方依赖后再纳入'
+Skip-Step 'pnpm audit' '当前使用 npm，M1 切换 pnpm 后纳入'
+
+# ---- 汇总 ----------------------------------------------------------------
+Write-Host ""
+Write-Host "---------------- 汇总 ----------------" -ForegroundColor Cyan
+Write-Host ("通过: {0}  跳过: {1}  失败: {2}" -f $script:passed, $script:skipped.Count, $script:failed.Count)
+if ($script:skipped.Count -gt 0) {
+    Write-Host "跳过明细:" -ForegroundColor Yellow
+    $script:skipped | ForEach-Object { Write-Host "  - $_" -ForegroundColor DarkYellow }
+}
+if ($script:failed.Count -gt 0) {
+    Write-Host "失败项:" -ForegroundColor Red
+    $script:failed | ForEach-Object { Write-Host "  - $_" -ForegroundColor Red }
+    exit 1
+}
+
+Write-Host "VERIFY OK" -ForegroundColor Green
+exit 0
