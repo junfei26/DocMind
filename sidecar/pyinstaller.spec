@@ -6,7 +6,7 @@
 - 不引入 torch / 模型权重（体积红线 ≤180MB，不含模型）。
 """
 
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
 
 datas = []
 binaries = []
@@ -17,6 +17,9 @@ for pkg in ("uvicorn", "anyio", "docmind"):
     datas += pkg_datas
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
+
+# P1-1：pdfplumber 依赖的 pypdfium2 通过 ctypes 加载 pdfium.dll，需显式收集
+binaries += collect_dynamic_libs("pypdfium2")
 
 a = Analysis(
     ["entry.py"],
