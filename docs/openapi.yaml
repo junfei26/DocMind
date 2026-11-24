@@ -1,0 +1,164 @@
+openapi: 3.0.3
+info:
+  title: DocMind 引擎接口（P1 ↔ P2）
+  version: 0.1.0
+  description: |
+    本文件是 Go 主进程与 Python 引擎之间的唯一接口契约（AGENTS.md §10-4）。
+    所有请求必须带 `X-Sidecar-Token`（进程级随机 token）；所有错误返回统一信封：
+    `{"error": {"code", "message", "hint", "retryable", "trace_id", "details"}}`。
+    端口约定见 AGENTS.md §6.2：开发 8765 固定，生产由系统分配并通过 stdout 握手回传。
+servers:
+  - url: http://127.0.0.1:{port}
+    variables:
+      port:
+        default: '8765'
+
+paths:
+  /healthz:
+    get:
+      summary: 就绪探测
+      description: 必须轻量，不触发模型加载。P1 每 5s 调用一次（超时 2s）。
+      responses:
+        '200':
+          description: 引擎正常
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, pid, version, uptime_s]
+                properties:
+                  status: { type: string, example: ok }
+                  pid: { type: integer }
+                  version: { type: string }
+                  uptime_s: { type: number }
+
+  /v1/capabilities:
+    get:
+      summary: 能力自述
+      responses:
+        '200':
+          description: 支持的扩展名与模型状态
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  api: { type: string, example: v1 }
+                  version: { type: string }
+                  extensions:
+                    type: array
+                    items: { type: string }
+                  model_state: { type: string, enum: [not_loaded, loading, ready] }
+                  llm_configured: { type: boolean }
+
+  /v1/index:
+    post:
+      summary: 创建索引任务
+      description: 立即返回 job_id，进度用 GET /v1/jobs/{job_id} 轮询。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [roots]
+              properties:
+                trace_id: { type: string }
+                roots:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, path]
+                    properties:
+                      id: { type: string }
+                      path: { type: string, description: 绝对路径 }
+                      display_name: { type: string }
+                      is_dir: { type: boolean }
+      responses:
+        '200':
+          description: 任务已创建
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id]
+                properties:
+                  job_id: { type: string }
+        '400': { description: 参数非法（E_INPUT_INVALID） }
+
+  /v1/jobs/{job_id}:
+    get:
+      summary: 查询索引任务
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 任务状态
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id, state, stage]
+                properties:
+                  job_id: { type: string }
+                  state: { type: string, enum: [running, done, failed, cancelled] }
+                  stage: { type: string, enum: [scan, parse, chunk, embed, persist, done] }
+                  done: { type: integer }
+                  total: { type: integer }
+                  indexed: { type: integer }
+                  skipped: { type: integer }
+                  failed: { type: integer }
+                  reasons:
+                    type: array
+                    items: { type: string }
+                  file: { type: string }
+                  error: { type: string }
+        '404': { description: 任务不存在（E_NOT_FOUND） }
+
+  /v1/query:
+    post:
+      summary: 流式问答
+      description: |
+        返回 `text/event-stream`。事件类型：
+        - `status`：阶段提示
+        - `delta`：增量文本
+        - `citations`：引用数组（在 done 之前发送）
+        - `done`：`{finish_reason, no_hit, m0}`
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                trace_id: { type: string }
+                question: { type: string }
+                root_ids:
+                  type: array
+                  items: { type: string }
+                top_k: { type: integer, default: 8 }
+      responses:
+        '200':
+          description: SSE 事件流
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '400': { description: 问题为空（E_INPUT_INVALID） }
+
+  /v1/admin/shutdown:
+    post:
+      summary: 优雅退出（仅 P1 调用）
+      description: 取消全部任务 → 关闭索引 → 进程退出。P1 等待 5s 后强杀兜底。
+      responses:
+        '200':
+          description: 已接受退出
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: shutting_down }

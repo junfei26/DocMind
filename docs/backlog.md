@@ -1,0 +1,137 @@
+# DocMind 后续任务清单（给 AI 的工作单）
+
+> 用法：一次只领一个任务，先读 `AGENTS.md` 对应章节，改动前先跑
+> `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` 确认基线是绿的。
+> 每个任务都写了**验收标准**，做不到就不算完成（AGENTS.md §8.4-29）。
+
+当前状态：M0 已跑通（三进程 + 索引 + 流式问答 + 引用 + 无孤儿退出）。
+M0 的具体取舍见 `docs/adr/0001-m0-scope.md`。
+
+---
+
+## P0 — 先修这三件（不修会持续误导后续开发）
+
+### P0-1 引擎迁移到 FastAPI，恢复契约
+
+- **目标**：`sidecar/src/docmind/server.py` 从标准库 `http.server` 换成 FastAPI + uvicorn；
+  `http_types.RequestContext` 的手写校验换成 Pydantic 模型（新建 `schemas/`）。
+- **涉及**：`sidecar/server.py`、`sidecar/api/*`、`sidecar/schemas/`、`sidecar/pyproject.toml`
+- **验收**：
+  - `uv run pytest -q` 全绿（含现有 `tests/test_contract.py`，必要时改为 TestClient 版）
+  - `powershell -File scripts/smoke.ps1` 仍全绿（对外行为不变）
+  - `scripts/check-openapi.ps1` 一致
+- **依赖**：能安装第三方依赖（`uv sync` 成功）
+
+### P0-2 索引落 SQLite，替掉 roots.json / index.json
+
+- **目标**：按 `docs/db-schema.md` 建 `app.db`（P1）与 `index.db`（P2），迁移现有实现。
+- **涉及**：`internal/store/`、`sidecar/src/docmind/index/store.py`
+- **验收**：
+  - 迁移脚本 `NNNN_*.sql` 可从空库建出全部表
+  - 重启后会话/根目录/索引不丢
+  - `go test ./...` + `pytest` 全绿
+- **注意**：两个库分属两个进程，禁止跨进程同写一个文件（AGENTS.md §3.1）
+
+### P0-3 打包 Python 引擎为 exe
+
+- **目标**：`scripts/build-sidecar.ps1` 产出 `build/bin/sidecar/docmind-sidecar.exe`（onedir）。
+- **验收**：
+  - `DOCMIND_STRICT_SIDECAR=1` 下启动应用，`app.log` 出现 `exe=docmind-sidecar` 且 `引擎就绪`
+  - 安装包体积 ≤ 180MB（不含模型）
+- **依赖**：PyInstaller 可用
+
+---
+
+## P1 — 真正的 RAG（把"检索摘要"换成模型回答）
+
+### P1-1 解析器：PDF / Word / Excel / PPT
+
+- **目标**：`sidecar/src/docmind/ingest/` 增加 `pdf.py` / `office.py`，按 `AGENTS.md §2.2` 选型
+  （`pypdf` + `pdfplumber`、`python-docx`、`openpyxl`、`python-pptx`）。
+- **必须**：`locator` 输出 `p12`（页）、`sheet:S1!r4:r30`、`slide:7`；每块带 `title_path`。
+- **验收**：`testdata/` 放入真实的 pdf/docx/xlsx/pptx 各一份，`pytest` 能断言
+  「文本非空 + locator 形状正确 + 页码递增」。
+
+### P1-2 切块 + 向量索引
+
+- **目标**：结构优先切块（512 tokens / overlap 64），`sqlite-vec` 存向量，FTS5 关键词兜底 + RRF 融合。
+- **涉及**：`sidecar/src/docmind/chunking/`、`embedding/`、`index/`
+- **验收**：
+  - `chunk_id` 可复现（同一文件两次索引得到相同 id）
+  - 向量检索为空时 FTS5 仍能出结果
+  - 模型只加载一次（进程内单例），二次检索首字延迟显著下降
+
+### P1-3 LLM 接入 + 引用映射
+
+- **目标**：OpenAI 兼容 SSE 流式回答；**编号 → citation 由后端生成**，模型只输出 `[1]`。
+- **涉及**：`sidecar/src/docmind/llm/`、`rag/prompt.py`、`rag/prompts/*.md`
+- **必须**：
+  - 无命中回答"未在所选文件中找到相关内容"，`citations=[]`
+  - prompt 里不出现 `abs_path`（只给别名 + locator）
+  - 流式开始后不重试（AGENTS.md §5.4）
+- **验收**：`smoke.ps1` 加入"答案含 `[1]` 且 citation 可定位"断言
+
+### P1-4 API Key 落 Windows 凭据管理器
+
+- **目标**：`SetAPIKey` / `HasAPIKey` / `TestLLM` 从 `E_NOT_IMPLEMENTED` 变成真实实现，
+  用 `github.com/zalando/go-keyring`，Key 只在 P1 内存 + 每次请求 header 传给 P2。
+- **验收**：
+  - `config.yaml`、日志、崩溃报告里搜不到 Key
+  - 删 Key 后提问返回 `E_LLM_UNAUTHORIZED` 并引导去设置页
+
+### P1-5 音频转写与图片 OCR
+
+- **目标**：`faster-whisper`（无 torch）+ `rapidocr-onnxruntime`；音频引用定位到时间段。
+- **验收**：`testdata/sample.mp3`、`sample.png` 能被命中，citation 的 `locator` 是
+  `t00:00:12.400-00:00:18.000` / `page:1`。
+
+---
+
+## P2 — 体验与工程质量
+
+### P2-1 设置页与会话列表
+
+- **目标**：前端新增 `SettingsView.vue`（LLM 地址/模型/Key/温度、RAG 参数）与左侧会话列表。
+- **注意**：`GetSettings/SaveSettings` 的 DTO 字段名是 Go 结构体名，需要改成基础类型参数
+  或在 `api/binding.ts` 里做映射，避免把 Go 命名泄漏进 UI。
+
+### P2-2 索引增量与取消
+
+- **目标**：`size + mtime` 快筛 + `sha256` 惰性校验；`POST /v1/jobs/{id}/cancel` 真正生效。
+- **验收**：同一目录二次索引耗时显著下降；取消后无残留线程、UI 回到可输入状态。
+
+### P2-3 前端质量门禁
+
+- **目标**：接 eslint + vitest，补 `App.vue` 外的组件测试（CitationCard 定位/打开、Composer 回车发送）。
+- **验收**：`scripts/verify.ps1` 里 eslint / vitest 从 `[SKIP]` 变 `[OK]`。
+
+### P2-4 Python 质量门禁
+
+- **目标**：ruff + mypy strict + pytest 覆盖率 ≥ 60%。
+- **验收**：`verify.ps1` 对应步骤变 `[OK]`。
+
+### P2-5 CI
+
+- **目标**：GitHub Actions（windows-latest）：verify.ps1 + `go test -race`（单独 job 开 CGO）+ 产物上传。
+
+---
+
+## 附：已知小问题（随手可修）
+
+| 编号 | 问题 | 位置 |
+| --- | --- | --- |
+| S-1 | 契约写 pnpm，M0 实际用 npm | `AGENTS.md §2.1`（已标注，M1 统一） |
+| S-2 | `docs/db-schema.md` 仍是规划态 | 随 P0-2 落地后更新 |
+| S-3 | 纯文本的 `locator` 用了 `line:N`，契约 §7.3 未定义 | 补进 AGENTS.md §7.3 |
+| S-4 | `GetDiagnostics` / `E_NOT_IMPLEMENTED` 未纳入 §11-A 全部条目 | 定稿时补齐 |
+| S-5 | smoke Phase A 在受限沙箱会 SKIP | 保留（属预期），在 PR 里说明 |
+| S-6 | 前端 `M0` 徽标文案硬编码在 locales 里，接 LLM 后要删 | `locales/zh-CN.ts` |
+| S-7 | 无 `.gitattributes`，换行风格未统一 | 初始化时补 |
+
+---
+
+## 每个任务的完成定义（DoD）
+
+1. 代码 + 测试 + 需要的文档（`docs/openapi.yaml`、`docs/events.md`、AGENTS.md 若改契约）
+2. `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` 全绿（`[SKIP]` 必须写明原因）
+3. 交付说明四段：改了什么 / 为什么 / 怎么验证（贴命令与输出）/ 未做与风险
