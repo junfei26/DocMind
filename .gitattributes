@@ -1,0 +1,13 @@
+# 换行策略（AGENTS.md / backlog S-7）
+# 二进制样本禁止换行转换：PDF 的 xref 表按字节偏移定位，CRLF/LF 互转会导致文件损坏。
+*.pdf   binary
+*.docx  binary
+*.xlsx  binary
+*.pptx  binary
+*.mp3   binary
+*.wav   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.ico   binary
+*.icns  binary
