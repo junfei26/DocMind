@@ -54,9 +54,10 @@ testdata/docs 放入四类真实样本；文本类改为逐行结构块。
 
 - **目标**：`sidecar/src/docmind/ingest/` 增加 `pdf.py` / `office.py`，按 `AGENTS.md §2.2` 选型
   （`pypdf` + `pdfplumber`、`python-docx`、`openpyxl`、`python-pptx`）。
-- **必须**：`locator` 输出 `p12`（页）、`sheet:S1!r4:r30`、`slide:7`；每块带 `title_path`。
-- **验收**：`testdata/` 放入真实的 pdf/docx/xlsx/pptx 各一份，`pytest` 能断言
-  「文本非空 + locator 形状正确 + 页码递增」。
+- **必须**：`locator` 按 §7.3 输出 `p12`（页）、`para:N`（段落）、`sheet:S1!r1:rN`、`slide:7`、`line:N`（纯文本）；每块带 `title_path`。
+- **验收**：`testdata/` 放入真实的 pdf/docx/xlsx/pptx 各一份（含一份中文 PDF），`pytest` 能断言
+  「文本非空 + locator 形状正确 + 序号递增 + 中文可还原」。样本可用
+  `python testdata/make-fixtures.py` 重新生成（纯标准库，无外部依赖）。
 
 ### P1-2 切块 + 向量索引
 
@@ -134,7 +135,7 @@ testdata/docs 放入四类真实样本；文本类改为逐行结构块。
 | S-5 | smoke Phase A 在受限沙箱会 SKIP | 保留（属预期），在 PR 里说明 |
 | S-6 | 前端 `M0` 徽标文案硬编码在 locales 里，接 LLM 后要删 | `locales/zh-CN.ts` |
 | S-7 | `.gitattributes` 只加了二进制规则（PDF/Office/图片），脚本与文本的换行策略仍未统一 | 初始化时补 |
-| S-8 | 中文 PDF 无样本：CJK 文本提取（ToUnicode）未验证，核心场景有盲区 | `testdata/docs/`（P1-3 前补一份真实中文 PDF 并断言文本含中文） |
+| S-8 | ~~中文 PDF 无样本：CJK 文本提取（ToUnicode）未验证，核心场景有盲区~~ | 已补 `testdata/docs/采购合同-中文.pdf`（非嵌入 Identity-H CIDFontType2 + 非平凡 ToUnicode CMap，纯标准库生成，可用 `python testdata/make-fixtures.py` 重建）；`test_cn_pdf_extracts_chinese_via_tounicode` 覆盖 pdfplumber 路径、`test_cn_pdf_pypdf_fallback_also_decodes_chinese` 覆盖 pypdf 回退路径，两条都断言中文原文且不得出现 `(cid:`（2026-11-24） |
 | S-9 | 文本类当前"每个非空行一块"：大 txt/csv 会产生海量 chunk 与逐条 INSERT | `ingest/dispatch.py`，由 P1-2 改为按段落累积切块 |
 
 ---
