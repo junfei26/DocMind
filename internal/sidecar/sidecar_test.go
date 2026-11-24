@@ -2,6 +2,7 @@ package sidecar_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,20 +29,54 @@ func repoRoot(t *testing.T) string {
 	return ""
 }
 
+// enginePython 解析可用的引擎解释器：优先 uv venv（P0-1 后引擎依赖 fastapi），
+// 其次系统 python（需能 import fastapi）。都没有则跳过集成测试。
+func enginePython(t *testing.T) (string, bool) {
+	t.Helper()
+	root := repoRoot(t)
+	venv := filepath.Join(root, "sidecar", ".venv", "Scripts", "python.exe")
+	if _, err := os.Stat(venv); err == nil {
+		return venv, true
+	}
+	py, err := exec.LookPath("python")
+	if err != nil {
+		return "", false
+	}
+	if err := exec.Command(py, "-c", "import fastapi, uvicorn").Run(); err != nil {
+		return "", false
+	}
+	return py, true
+}
+
+// dataDirFor 引擎数据目录：部分机器策略会拦截"非白名单解释器"写 %TEMP%，
+// 统一放仓库 .cache 下（scripts/env.ps1 的既定缓存位置），测试结束清理。
+func dataDirFor(t *testing.T) string {
+	t.Helper()
+	root := repoRoot(t)
+	dir := filepath.Join(root, ".cache", fmt.Sprintf("sidecar-test-%d", time.Now().UnixNano()))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("创建引擎测试数据目录: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 // TestSupervisorLifecycle 用真实 Python 引擎验证：
 // 启动 → 握手 → 健康 → 优雅退出 → 不残留进程。
-// 没有 python 的环境自动跳过（CI 上应始终有）。
+// 没有可用引擎解释器的环境自动跳过（CI 上应始终有）。
 func TestSupervisorLifecycle(t *testing.T) {
-	if _, err := exec.LookPath("python"); err != nil {
-		t.Skip("python 不在 PATH，跳过引擎集成测试")
+	py, ok := enginePython(t)
+	if !ok {
+		t.Skip("没有可用引擎解释器（sidecar/.venv 或带 fastapi 的 python），跳过引擎集成测试")
 	}
 
 	root := repoRoot(t)
 	sup := sidecar.New(sidecar.Options{
-		DataDir:  t.TempDir(),
-		RepoRoot: root,
-		AllowPy:  true,
-		Level:    "warn",
+		DataDir:   dataDirFor(t),
+		RepoRoot:  root,
+		AllowPy:   true,
+		PythonExe: py,
+		Level:     "warn",
 	})
 
 	var states []string

@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -31,6 +32,7 @@ type App struct {
 	cfg        *config.Config
 	cfgPath    string
 	dataDir    string
+	rootsDB    *sql.DB
 	roots      *store.Roots
 	sup        *sidecar.Supervisor
 	bind       *binding.Binding
@@ -63,10 +65,20 @@ func New() *App {
 		cfg = config.Default()
 	}
 
-	roots, rerr := store.OpenRoots(filepath.Join(dataDir, "roots.json"))
-	if rerr != nil {
-		logger.Error("读取根目录清单失败，重置为空", "err", rerr)
-		roots, _ = store.OpenRoots(filepath.Join(dataDir, "roots.json.none"))
+	// P0-2：授权根落 SQLite app.db；打不开时降级为内存库（本次会话不持久化）。
+	rootsDB, derr := store.OpenDB(filepath.Join(dataDir, "db", "app.db"))
+	if derr != nil {
+		logger.Error("打开 app.db 失败，改用内存库（本次会话的根目录不会持久化）", "err", derr)
+		rootsDB, derr = store.OpenMemoryDB()
+		if derr != nil {
+			logger.Error("内存库初始化失败", "err", derr)
+		}
+	}
+	roots := store.NewRoots(rootsDB)
+	if n, ierr := roots.ImportLegacy(filepath.Join(dataDir, "roots.json")); ierr != nil {
+		logger.Warn("导入旧版 roots.json 失败", "err", ierr)
+	} else if n > 0 {
+		logger.Info("已从旧版 roots.json 迁移授权根", "count", n)
 	}
 
 	a := &App{
@@ -75,6 +87,7 @@ func New() *App {
 		cfg:       cfg,
 		cfgPath:   cfgPath,
 		dataDir:   dataDir,
+		rootsDB:   rootsDB,
 		roots:     roots,
 	}
 	a.lifeCtx, a.lifeCancel = context.WithCancel(context.Background())
@@ -137,16 +150,18 @@ func (a *App) OnDomReady(ctx context.Context) {
 	runtime.EventsEmit(ctx, event.SidecarStatus, a.sup.Status())
 }
 
-// OnShutdown 优雅退出：停引擎 → 关日志。
+// OnShutdown 优雅退出：停引擎（先于取消 lifeCtx，避免恢复流程误触发）→ 关 app.db → 关日志。
 func (a *App) OnShutdown(ctx context.Context) {
-	a.lifeCancel()
-
 	sctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	if err := a.sup.Stop(sctx); err != nil {
 		a.log.Warn("停止引擎失败", "err", err)
 	}
+	a.lifeCancel()
 
+	if a.rootsDB != nil {
+		_ = a.rootsDB.Close()
+	}
 	if a.logHandle != nil {
 		_ = a.logHandle.Close()
 	}

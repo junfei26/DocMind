@@ -546,12 +546,25 @@ func resolveExecutable(o Options) (execSpec, error) {
 		}
 		py := o.PythonExe
 		if py == "" {
+			// P0-1 起引擎有第三方依赖（FastAPI）：优先用 uv venv 的解释器，
+			// 其次才退回 PATH 里的 python（需要能 import fastapi，见 §6.6）。
+			for _, candidate := range []string{
+				filepath.Join(o.RepoRoot, "sidecar", ".venv", "Scripts", "python.exe"),
+				filepath.Join(o.RepoRoot, "sidecar", ".venv", "bin", "python"),
+			} {
+				if security.Exists(candidate) {
+					py = candidate
+					break
+				}
+			}
+		}
+		if py == "" {
 			py = "python"
 		}
 		if _, err := exec.LookPath(py); err != nil {
 			return execSpec{}, apperr.New(apperr.CodeSidecarDown,
 				"未找到 Python 运行时",
-				apperr.Hint("安装 Python 3.11+，或设置 DOCMIND_PYTHON 指向解释器"))
+				apperr.Hint("在 sidecar/ 下执行 uv sync，或设置 DOCMIND_PYTHON 指向解释器"))
 		}
 		sidecarDir := filepath.Join(o.RepoRoot, "sidecar")
 		return execSpec{
