@@ -8,6 +8,9 @@ from pathlib import Path
 
 from docmind.index.store import IndexStore, JobRegistry, RootSpec, doc_id_for, extract_terms
 
+REPO = Path(__file__).resolve().parents[2]
+DOCS = REPO / "testdata" / "docs"
+
 
 def _make_corpus(tmp_path: Path) -> Path:
     corpus = tmp_path / "corpus"
@@ -70,7 +73,68 @@ def test_scan_and_search_returns_citation(tmp_path: Path) -> None:
         assert "违约金" in first["snippet"]
         assert first["abs_path"].endswith("合同.txt")
         assert first["locator"].startswith("line:")
-        assert first["chunk_id"].startswith(doc_id_for("r1", "合同.txt"))
+        # §7.3：chunk_id = sha1(rel|locator|start|end)，可复现
+        assert len(first["chunk_id"]) == 40 and int(first["chunk_id"], 16) >= 0
+    finally:
+        store.close()
+
+
+def test_scan_real_corpus_covers_four_document_types(tmp_path: Path) -> None:
+    """P1-1 验收：真实 testdata 语料（pdf/docx/xlsx/pptx + 文本）全部可索引、可引用。"""
+    store = IndexStore(tmp_path / "data")
+    try:
+        jobs = JobRegistry()
+        jobs.create("job-real")
+        store.scan([RootSpec(id="r1", path=str(DOCS), display_name="docs")], jobs, "job-real")
+
+        job = jobs.get("job-real")
+        assert job is not None
+        assert job["state"] == "done"
+        assert job["failed"] == 0, f"解析失败项: {job['reasons']}"
+        assert job["indexed"] >= 6, f"至少索引 6 个文件，实际 {job['indexed']}"
+
+        stats = store.stats()
+        assert stats["files"] >= 6
+        assert stats["chunks"] >= stats["files"]
+
+        citations = store.search("违约金比例", ["r1"], 5)
+        rel_paths = [c["rel_path"] for c in citations]
+        assert any(p.endswith("采购合同.txt") for p in rel_paths)
+        assert any(p.endswith("采购合同.docx") for p in rel_paths), "docx 违约金条款应命中"
+        for cite in citations:
+            assert cite["title_path"], "每条引用带 title_path"
+            assert Path(cite["abs_path"]).exists(), "abs_path 真实存在"
+        docx_cite = next(c for c in citations if c["rel_path"].endswith(".docx"))
+        assert docx_cite["locator"].startswith("para:")
+
+        sheet_cite = next(
+            (c for c in store.search("服务器单价", ["r1"], 5) if c["rel_path"].endswith(".xlsx")),
+            None,
+        )
+        assert sheet_cite is not None, "xlsx 应可命中"
+        assert sheet_cite["locator"].startswith("sheet:S")
+
+        slide_cite = next(
+            (
+                c
+                for c in store.search("测试环境资源紧张", ["r1"], 5)
+                if c["rel_path"].endswith(".pptx")
+            ),
+            None,
+        )
+        assert slide_cite is not None, "pptx 应可命中"
+        assert slide_cite["locator"] == "slide:2"
+
+        page_cite = next(
+            (
+                c
+                for c in store.search("penalty clause", ["r1"], 5)
+                if c["rel_path"].endswith(".pdf")
+            ),
+            None,
+        )
+        assert page_cite is not None, "pdf 应可命中"
+        assert page_cite["locator"] == "p2"
     finally:
         store.close()
 
@@ -84,12 +148,12 @@ def test_reopen_keeps_index(tmp_path: Path) -> None:
     jobs = JobRegistry()
     jobs.create("job-1")
     store.scan([RootSpec(id="r1", path=str(corpus))], jobs, "job-1")
-    assert store.stats() == {"files": 2}
+    assert store.stats()["files"] == 2
     store.close()
 
     reopened = IndexStore(data_dir)
     try:
-        assert reopened.stats() == {"files": 2}
+        assert reopened.stats()["files"] == 2
         citations = reopened.search("违约金比例", ["r1"], 5)
         assert citations
         assert citations[0]["display_name"] == "合同.txt"
@@ -132,7 +196,8 @@ def test_legacy_index_json_imported(tmp_path: Path) -> None:
 
     store = IndexStore(data_dir)
     try:
-        assert store.stats() == {"files": 1}
+        assert store.stats()["files"] == 1
+        assert store.stats()["chunks"] == 1, "旧全文缓存应转为单个 line:1 块"
         citations = store.search("违约金比例", ["r1"], 5)
         assert citations
         assert citations[0]["rel_path"] == "合同.txt"
