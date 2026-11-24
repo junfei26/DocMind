@@ -1,0 +1,107 @@
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 278 >>
+stream
+BT /F1 12 Tf 72 720 Td 18 TL
+<A1C79D2D6408640C10285E2D75877837772C1029> Tj T*
+<6408640C8F1663F7103A1044104D102D1032103010321036102D103010301031> Tj T*
+<8B2C5E09776110209FDD8EA69D235EFB103A9FDD8EA6A1D173096408640C703BA89D868410201030102E10351025102F75E510209BA18B974002> Tj T*
+ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type0 /BaseFont /SimHei /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /CIDFontType2 /BaseFont /SimHei /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor 8 0 R /DW 1000 /CIDToGIDMap /Identity >>
+endobj
+7 0 obj
+<< /Length 899 >>
+stream
+/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Adobe-Identity-UCS def
+/CMapType 2 def
+1 begincodespacerange
+<0000> <FFFF>
+endcodespacerange
+41 beginbfchar
+<1020> <0020>
+<1025> <0025>
+<1028> <0028>
+<1029> <0029>
+<102D> <002D>
+<102E> <002E>
+<102F> <002F>
+<1030> <0030>
+<1031> <0031>
+<1032> <0032>
+<1035> <0035>
+<1036> <0036>
+<103A> <003A>
+<1044> <0044>
+<104D> <004D>
+<4002> <3002>
+<5E09> <4E09>
+<5E2D> <4E2D>
+<5EFB> <4EFB>
+<63F7> <53F7>
+<6408> <5408>
+<640C> <540C>
+<703B> <603B>
+<7309> <6309>
+<7587> <6587>
+<75E5> <65E5>
+<772C> <672C>
+<7761> <6761>
+<7837> <6837>
+<8684> <7684>
+<8B2C> <7B2C>
+<8B97> <7B97>
+<8EA6> <7EA6>
+<8F16> <7F16>
+<9BA1> <8BA1>
+<9D23> <8D23>
+<9D2D> <8D2D>
+<9FDD> <8FDD>
+<A1C7> <91C7>
+<A1D1> <91D1>
+<A89D> <989D>
+endbfchar
+endcmap
+CMapName currentdict /CMap defineresource pop
+end
+end
+
+endstream
+endobj
+8 0 obj
+<< /Type /FontDescriptor /FontName /SimHei /Flags 4 /FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000000570 00000 n 
+0000000701 00000 n 
+0000000903 00000 n 
+0000001853 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+2017
+%%EOF

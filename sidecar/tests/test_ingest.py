@@ -29,6 +29,33 @@ def test_pdf_blocks_have_text_and_increasing_pages() -> None:
     assert "Penalty clause" in blocks[1].text
 
 
+# ---- PDF（中文 / ToUnicode）--------------------------------------------------
+def test_cn_pdf_extracts_chinese_via_tounicode() -> None:
+    """S-8：CJK 文本提取（ToUnicode CMap 非平凡映射）必须还原中文。"""
+    blocks = dispatch.parse_blocks(DOCS / "采购合同-中文.pdf")
+    assert blocks, "中文 PDF 至少解析出一个块"
+    assert [b.locator for b in blocks] == ["p1"]
+    text = blocks[0].text
+    assert "违约金按合同总额的 0.5%/日" in text, "中文条款必须完整提取"
+    assert "采购合同" in text and "合同编号" in text
+    assert "(cid:" not in text, "ToUnicode 必须生效，不得回退到 CID 标签"
+    assert blocks[0].title_path
+
+
+def test_cn_pdf_pypdf_fallback_also_decodes_chinese() -> None:
+    """S-8 双路径：pdfplumber 提取为空时走的 pypdf 回退，也必须还原中文。
+
+    dispatch 优先用 pdfplumber，只有它返回空页才落到 pypdf；这条直接调 pypdf，
+    避免"回退路径从未被执行"的假覆盖。
+    """
+    import pypdf
+
+    reader = pypdf.PdfReader(str(DOCS / "采购合同-中文.pdf"))
+    text = reader.pages[0].extract_text() or ""
+    assert "违约金按合同总额" in text, "pypdf 回退路径必须能还原中文"
+    assert "(cid:" not in text, "pypdf 也不得回退到 CID 标签"
+
+
 # ---- Word -------------------------------------------------------------------
 def test_docx_blocks_have_para_locator_and_title_path() -> None:
     blocks = dispatch.parse_blocks(DOCS / "采购合同.docx")

@@ -65,6 +65,100 @@ def make_pdf(path: pathlib.Path) -> None:
     path.write_bytes(bytes(out))
 
 
+def make_cn_pdf(path: pathlib.Path) -> None:
+    """单页中文 PDF（S-8）：非嵌入 Identity-H CIDFontType2 + ToUnicode CMap。
+
+    关键设计：CID = Unicode 码位 + 0x1000（**非恒等映射**），提取器必须真正解析
+    bfchar CMap 才能得到正确文本——正好验证 S-8 关心的 ToUnicode 提取路径。
+    字体不嵌入（提取只依赖 ToUnicode，不需要字形），纯标准库实现，零新增依赖。
+    """
+    lines = [
+        "采购合同(中文样本)",
+        "合同编号:DM-2026-001",
+        "第三条 违约责任:违约金按合同总额的 0.5%/日 计算。",
+    ]
+    # 注意：正文只能用 ASCII 标点——全角标点在 U+FF00 区段，+0x1000 后
+    # CID 超出 4 位十六进制码位空间（codespace 上限 FFFF），CMap 会失效。
+    text = "".join(lines)
+    cid_offset = 0x1000
+
+    def cid_hex(ch: str) -> str:
+        return f"{ord(ch) + cid_offset:04X}"
+
+    def uni_hex(ch: str) -> str:
+        return f"{ord(ch):04X}"
+
+    # 内容流：每行一个 <CID 串> Tj
+    content_parts = [b"BT /F1 12 Tf 72 720 Td 18 TL"]
+    for line in lines:
+        hexstr = "".join(cid_hex(ch) for ch in line)
+        content_parts.append(f"<{hexstr}> Tj T*".encode("ascii"))
+    content_parts.append(b"ET")
+    content = b"\n".join(content_parts)
+
+    # ToUnicode CMap：bfchar 把 CID 映射回 Unicode（每块最多 100 条）
+    unique = sorted(set(text))
+    bf_entries = [f"<{cid_hex(ch)}> <{uni_hex(ch)}>" for ch in unique]
+    cmap_lines = [
+        "/CIDInit /ProcSet findresource begin",
+        "12 dict begin",
+        "begincmap",
+        "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def",
+        "/CMapName /Adobe-Identity-UCS def",
+        "/CMapType 2 def",
+        "1 begincodespacerange",
+        "<0000> <FFFF>",
+        "endcodespacerange",
+    ]
+    for i in range(0, len(bf_entries), 100):
+        chunk = bf_entries[i : i + 100]
+        cmap_lines.append(f"{len(chunk)} beginbfchar")
+        cmap_lines.extend(chunk)
+        cmap_lines.append("endbfchar")
+    cmap_lines += [
+        "endcmap",
+        "CMapName currentdict /CMap defineresource pop",
+        "end",
+        "end",
+    ]
+    cmap = ("\n".join(cmap_lines) + "\n").encode("ascii")
+
+    def stream(body: bytes) -> bytes:
+        return b"<< /Length " + str(len(body)).encode() + b" >>\nstream\n" + body + b"\nendstream"
+
+    bodies = {
+        1: b"<< /Type /Catalog /Pages 2 0 R >>",
+        2: b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        3: b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        4: stream(content),
+        5: b"<< /Type /Font /Subtype /Type0 /BaseFont /SimHei /Encoding /Identity-H "
+        b"/DescendantFonts [6 0 R] /ToUnicode 7 0 R >>",
+        6: b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /SimHei "
+        b"/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
+        b"/FontDescriptor 8 0 R /DW 1000 /CIDToGIDMap /Identity >>",
+        7: stream(cmap),
+        8: b"<< /Type /FontDescriptor /FontName /SimHei /Flags 4 "
+        b"/FontBBox [0 -200 1000 900] /ItalicAngle 0 /Ascent 900 /Descent -200 "
+        b"/CapHeight 700 /StemV 80 >>",
+    }
+
+    out = bytearray(b"%PDF-1.7\n")
+    offsets: dict[int, int] = {}
+    for num in sorted(bodies):
+        offsets[num] = len(out)
+        out += f"{num} 0 obj\n".encode() + bodies[num] + b"\nendobj\n"
+
+    xref_at = len(out)
+    count = max(bodies) + 1
+    out += f"xref\n0 {count}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for num in range(1, count):
+        out += f"{offsets[num]:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{xref_at}\n%%EOF\n".encode()
+    path.write_bytes(bytes(out))
+
+
 def make_docx(path: pathlib.Path) -> None:
     import docx
 
@@ -113,6 +207,7 @@ def make_pptx(path: pathlib.Path) -> None:
 def main() -> int:
     DOCS.mkdir(parents=True, exist_ok=True)
     make_pdf(DOCS / "sample-spec.pdf")
+    make_cn_pdf(DOCS / "采购合同-中文.pdf")
     make_docx(DOCS / "采购合同.docx")
     make_xlsx(DOCS / "报价单.xlsx")
     make_pptx(DOCS / "项目汇报.pptx")

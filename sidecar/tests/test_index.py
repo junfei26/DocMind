@@ -135,6 +135,19 @@ def test_scan_real_corpus_covers_four_document_types(tmp_path: Path) -> None:
         )
         assert page_cite is not None, "pdf 应可命中"
         assert page_cite["locator"] == "p2"
+
+        # S-8：中文 PDF（ToUnicode 提取）在索引层可检索、可引用
+        cn_cite = next(
+            (
+                c
+                for c in store.search("合同编号", ["r1"], 8)
+                if c["rel_path"].endswith("采购合同-中文.pdf")
+            ),
+            None,
+        )
+        assert cn_cite is not None, "中文 PDF 应可命中"
+        assert cn_cite["locator"] == "p1"
+        assert "违约金" in cn_cite["snippet"], "引用片段应是中文原文"
     finally:
         store.close()
 
