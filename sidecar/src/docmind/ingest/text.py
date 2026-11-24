@@ -1,7 +1,7 @@
-"""文本文件读取与类型判定（M0 只覆盖纯文本类格式）。
+"""文本文件读取与类型判定。
 
-PDF / Office / 音频 / 图片的解析器在 M1 接入（AGENTS.md §2.2），
-这里先把"支持 / 待支持 / 不支持"三分，让跳过原因可解释。
+P1-1 起 PDF / Office 四类由 ingest/pdf.py 与 ingest/office.py 直接解析；
+音频 / 图片仍属待支持（P1-5 接入 ASR / OCR，AGENTS.md §2.2）。
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from __future__ import annotations
 import unicodedata
 from pathlib import Path
 
-# M0 可直接读取的纯文本类扩展名
+# 可直接按纯文本读取的扩展名
 TEXT_EXTS: frozenset[str] = frozenset(
     {
         ".txt",
@@ -32,22 +32,22 @@ TEXT_EXTS: frozenset[str] = frozenset(
     }
 )
 
-# 契约支持但 M0 尚未接入解析器的格式
-PENDING_EXTS: frozenset[str] = frozenset({".pdf", ".docx", ".xlsx", ".pptx"})
+# P1-1 已接入解析器的文档类
+DOC_EXTS: frozenset[str] = frozenset({".pdf", ".docx", ".xlsx", ".pptx"})
 
-# 媒体类（需要 ASR / OCR）
+# 媒体类（需要 ASR / OCR，P1-5 接入）
 MEDIA_EXTS: frozenset[str] = frozenset({".mp3", ".wav", ".m4a", ".png", ".jpg", ".jpeg"})
 
 MAX_CHARS = 2_000_000
 
 
 def kind_of(suffix: str) -> str:
-    """返回 text | pending | media | unknown。"""
+    """返回 text | doc | media | unknown。"""
     s = suffix.lower()
     if s in TEXT_EXTS:
         return "text"
-    if s in PENDING_EXTS:
-        return "pending"
+    if s in DOC_EXTS:
+        return "doc"
     if s in MEDIA_EXTS:
         return "media"
     return "unknown"
