@@ -18,7 +18,7 @@ ADR 0001 里"当前实现"一列已经与现实相反，继续留原文会误导
 | 引擎框架 | 标准库 `http.server` | **FastAPI + uvicorn**，路由在 `api/`，DTO 在 `schemas/`（Pydantic） |
 | 请求校验 | `http_types.RequestContext` + 手写校验 | **Pydantic 模型**（`schemas/requests.py`、`responses.py`），`http_types.py` 已删除 |
 | 应用存储 | `roots.json` | **SQLite `db/app.db`**（`internal/store/db.go` + 嵌入迁移，旧 JSON 一次性导入） |
-| 索引 | `index.json` + 明文缓存 | **SQLite `index/index.db`**（`index/store.py` + `index/migrate.py` + 迁移），文本缓存保留 |
+| 索引 | `index.json` + 明文缓存 | **SQLite `index/index.db`**（`index/store.py` + `index/migrate.py` + 迁移）；P1-1 起缓存不再写入，仅在升级旧库时读取 |
 | 引擎分发 | 开发态 `python -m docmind` | **PyInstaller onedir `docmind-sidecar.exe`**（约 35MB，冷启动 ≈2.5s） |
 | 依赖管理 | 无法安装第三方包 | **uv + `uv.lock`**，CPython 3.11 由 uv 管理 |
 | 质量门禁 | pytest/ruff/mypy 全部 SKIP | pytest 19 项、ruff、**mypy strict（已进门禁）** 全绿 |
