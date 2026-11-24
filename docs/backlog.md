@@ -1,10 +1,13 @@
-# DocMind 后续任务清单（给 AI 的工作单）
+﻿# DocMind 后续任务清单（给 AI 的工作单）
 
 > 用法：一次只领一个任务，先读 `AGENTS.md` 对应章节，改动前先跑
 > `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` 确认基线是绿的。
 > 每个任务都写了**验收标准**，做不到就不算完成（AGENTS.md §8.4-29）。
 
 当前状态：M0 已跑通（三进程 + 索引 + 流式问答 + 引用 + 无孤儿退出）。
+**P0 三件已完成（2026-11-24）**：P0-1 引擎迁移 FastAPI/uvicorn（零依赖 HTTP 层退役）；
+P0-2 授权根与索引元数据落 SQLite（app.db / index.db，旧 JSON 一次性导入）；
+P0-3 `docmind-sidecar.exe` 打包（onedir，冷启动 ≈2.7s，约 35MB）。
 M0 的具体取舍见 `docs/adr/0001-m0-scope.md`。
 
 ---
@@ -121,7 +124,7 @@ M0 的具体取舍见 `docs/adr/0001-m0-scope.md`。
 | 编号 | 问题 | 位置 |
 | --- | --- | --- |
 | S-1 | 契约写 pnpm，M0 实际用 npm | `AGENTS.md §2.1`（已标注，M1 统一） |
-| S-2 | `docs/db-schema.md` 仍是规划态 | 随 P0-2 落地后更新 |
+| S-2 | ~~`docs/db-schema.md` 仍是规划态~~ | 已随 P0-2 更新为落地态（2026-11-24） |
 | S-3 | 纯文本的 `locator` 用了 `line:N`，契约 §7.3 未定义 | 补进 AGENTS.md §7.3 |
 | S-4 | `GetDiagnostics` / `E_NOT_IMPLEMENTED` 未纳入 §11-A 全部条目 | 定稿时补齐 |
 | S-5 | smoke Phase A 在受限沙箱会 SKIP | 保留（属预期），在 PR 里说明 |

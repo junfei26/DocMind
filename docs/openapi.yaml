@@ -50,6 +50,7 @@ paths:
                     items: { type: string }
                   model_state: { type: string, enum: [not_loaded, loading, ready] }
                   llm_configured: { type: boolean }
+                  indexed_files: { type: integer }
 
   /v1/index:
     post:

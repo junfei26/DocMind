@@ -8,7 +8,10 @@
 
 ---
 
-## 当前状态：M0 骨架可运行
+## 当前状态：M0 + P0 可运行
+
+P0 已完成（见 docs/backlog.md）：引擎迁移 FastAPI/uvicorn、授权根与索引元数据落
+SQLite（app.db / index.db）、引擎打包为 `docmind-sidecar.exe`（onedir）。
 
 已经跑通的链路：
 
@@ -23,7 +26,8 @@
 ## 快速开始
 
 ```powershell
-# 0) 环境（Go 1.23+ / Node 20+ / Python 3.11+ / wails CLI）
+# 0) 环境（Go 1.23+ / Node 20+ / Python 3.11+ / wails CLI / uv）
+#    uv 负责引擎的 Python 依赖（没有就先 python -m pip install uv）
 wails doctor
 
 # 1) 缓存与 PATH 指向仓库内（沙箱/受限环境必须）
