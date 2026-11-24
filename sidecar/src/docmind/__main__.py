@@ -1,4 +1,4 @@
-"""引擎入口：解析参数 → 绑定端口 → 打印握手 → 服务 → 优雅退出。
+"""引擎入口：解析参数 → 绑定端口 → 打印握手 → uvicorn 服务 → 优雅退出。
 
 stdout 只允许输出协议行（握手），其余日志一律走 stderr / 文件（AGENTS.md §6.4）。
 """
@@ -8,13 +8,14 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import signal
+import socket
 import sys
 import threading
 from pathlib import Path
 
-from . import VERSION
-from . import logging_setup, parent_watch, server
+import uvicorn
+
+from . import VERSION, logging_setup, parent_watch, server
 from .state import AppState
 
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
@@ -43,17 +44,35 @@ def main(argv: list[str] | None = None) -> int:
 
     logger = logging_setup.setup(args.log_level, data_dir / "logs")
     logging_setup.install_excepthook(logger)
+    logging_setup.attach_uvicorn(logger)
 
     state = AppState.build(token=args.token, data_dir=data_dir, logger=logger)
+    app = server.create_app(state)
 
+    # 先绑定再握手：端口被占用立即失败退出（AGENTS.md §6.4/§6.5），TOCTOU 窗口不存在。
     try:
-        httpd = server.create_server(args.host, args.port, state)
+        sock = socket.create_server((args.host, args.port))
     except OSError as exc:
         print(f"端口绑定失败: {exc}", file=sys.stderr, flush=True)
         return 2
 
-    port = httpd.server_address[1]
-    # 握手：P1 读取这一行确认就绪（必须 flush）
+    port = int(sock.getsockname()[1])
+    srv = uvicorn.Server(
+        uvicorn.Config(app, log_config=None, access_log=False, lifespan="off")
+    )
+
+    def request_stop(reason: str) -> None:
+        logger.info("准备退出", extra={"extra_fields": {"reason": reason}})
+        srv.should_exit = True
+
+    def watch_shutdown() -> None:
+        state.shutdown_event.wait()
+        request_stop("admin-shutdown")
+
+    threading.Thread(target=watch_shutdown, name="shutdown-watch", daemon=True).start()
+    parent_watch.watch(args.parent_pid, lambda: request_stop("parent-exit"))
+
+    # 握手：P1 读取这一行确认就绪（必须 flush；socket 已监听，连接会在 backlog 排队）
     print(
         json.dumps(
             {"event": "ready", "pid": os.getpid(), "port": port, "version": VERSION, "api": "v1"},
@@ -62,38 +81,13 @@ def main(argv: list[str] | None = None) -> int:
         flush=True,
     )
 
-    def stop_server() -> None:
-        httpd.shutdown()
-
-    def on_parent_exit() -> None:
-        logger.info("父进程已退出，引擎自杀")
-        stop_server()
-
-    parent_watch.watch(args.parent_pid, on_parent_exit)
-
-    threading.Thread(target=_wait_shutdown, args=(httpd, state), name="shutdown-watch", daemon=True).start()
-
-    def handle_signal(signum, frame) -> None:  # noqa: ANN001
-        logger.info("收到信号，准备退出", extra={"extra_fields": {"signal": signum}})
-        stop_server()
-
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        try:
-            signal.signal(sig, handle_signal)
-        except (ValueError, OSError):
-            pass
-
     try:
-        httpd.serve_forever(poll_interval=0.2)
+        srv.run(sockets=[sock])
     finally:
-        httpd.server_close()
+        sock.close()
+        state.index.close()
         logger.info("引擎已退出")
     return 0
-
-
-def _wait_shutdown(httpd, state: AppState) -> None:
-    state.shutdown_event.wait()
-    httpd.shutdown()
 
 
 if __name__ == "__main__":

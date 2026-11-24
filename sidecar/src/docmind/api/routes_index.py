@@ -3,32 +3,22 @@
 from __future__ import annotations
 
 import threading
-import traceback
 
-from ..errors import E_INPUT_INVALID, E_NOT_FOUND, DocMindError
-from ..http_types import RequestContext
+from fastapi import APIRouter, Request
+
+from ..errors import E_NOT_FOUND, DocMindError
 from ..id_util import new_id
 from ..index.store import RootSpec
+from ..schemas import IndexStartRequest, IndexStartResponse, JobStatusResponse
+from ..state import AppState
+
+router = APIRouter()
 
 
-def start_index(ctx: RequestContext) -> dict:
-    state = ctx.state
-    raw_roots = ctx.body.get("roots") or []
-    if not isinstance(raw_roots, list) or not raw_roots:
-        raise DocMindError(E_INPUT_INVALID, "缺少 roots", hint="请先在界面添加文件或文件夹")
-
-    roots = []
-    for item in raw_roots:
-        if not isinstance(item, dict) or not item.get("path"):
-            raise DocMindError(E_INPUT_INVALID, "roots 格式不正确")
-        roots.append(
-            RootSpec(
-                id=str(item.get("id") or ""),
-                path=str(item["path"]),
-                display_name=str(item.get("display_name") or ""),
-                is_dir=bool(item.get("is_dir", True)),
-            )
-        )
+@router.post("/v1/index", response_model=IndexStartResponse)
+async def start_index(request: Request, body: IndexStartRequest) -> IndexStartResponse:
+    state: AppState = request.app.state.docmind
+    roots = [item.to_spec() for item in body.roots]
 
     job_id = new_id()
     state.jobs.create(job_id)
@@ -36,11 +26,14 @@ def start_index(ctx: RequestContext) -> dict:
         target=_run_scan, args=(state, roots, job_id), name=f"index-{job_id[:8]}", daemon=True
     )
     thread.start()
-    state.logger.info("索引任务已创建", extra={"extra_fields": {"job_id": job_id, "roots": len(roots)}})
-    return {"job_id": job_id}
+    state.logger.info(
+        "索引任务已创建",
+        extra={"extra_fields": {"job_id": job_id, "roots": len(roots), "trace_id": body.trace_id}},
+    )
+    return IndexStartResponse(job_id=job_id)
 
 
-def _run_scan(state, roots, job_id: str) -> None:
+def _run_scan(state: AppState, roots: list[RootSpec], job_id: str) -> None:
     try:
         state.index.scan(roots, state.jobs, job_id)
     except DocMindError as exc:
@@ -49,17 +42,12 @@ def _run_scan(state, roots, job_id: str) -> None:
     except Exception:
         state.jobs.update(job_id, state="failed", error="索引过程发生未预期错误")
         state.logger.exception("索引异常", extra={"extra_fields": {"job_id": job_id}})
-        _ = traceback.format_exc()
 
 
-def get_job(ctx: RequestContext) -> dict:
-    job = ctx.state.jobs.get(ctx.params["job_id"])
+@router.get("/v1/jobs/{job_id}", response_model=JobStatusResponse)
+async def get_job(request: Request, job_id: str) -> JobStatusResponse:
+    state: AppState = request.app.state.docmind
+    job = state.jobs.get(job_id)
     if job is None:
         raise DocMindError(E_NOT_FOUND, "任务不存在")
-    return job
-
-
-ROUTES = [
-    ("POST", "/v1/index", start_index),
-    ("GET", "/v1/jobs/{job_id}", get_job),
-]
+    return JobStatusResponse(**job)

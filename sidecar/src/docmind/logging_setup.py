@@ -51,6 +51,15 @@ def setup(level: str, log_dir: Path) -> logging.Logger:
     return logger
 
 
+def attach_uvicorn(logger: logging.Logger) -> None:
+    """让 uvicorn 的内部日志走同一条结构化通道；stdout 仍只用于握手协议行。"""
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        uv_logger = logging.getLogger(name)
+        uv_logger.handlers = list(logger.handlers)
+        uv_logger.setLevel(logger.level)
+        uv_logger.propagate = False
+
+
 def install_excepthook(logger: logging.Logger) -> None:
     def hook(exc_type: type[BaseException], exc: BaseException, tb: Any) -> None:
         if issubclass(exc_type, KeyboardInterrupt):

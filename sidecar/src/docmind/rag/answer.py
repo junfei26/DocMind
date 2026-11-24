@@ -16,7 +16,10 @@ def build_answer(question: str, citations: list[dict[str, Any]]) -> tuple[str, b
     if not citations:
         return NO_HIT_TEXT, True
 
-    lines: list[str] = [f"在已选文件中找到 {len(citations)} 处与「{question.strip()}」相关的内容：", ""]
+    lines: list[str] = [
+        f"在已选文件中找到 {len(citations)} 处与「{question.strip()}」相关的内容：",
+        "",
+    ]
     for cite in citations:
         lines.append(f"[{cite['index']}] {cite['display_name']} · {cite['locator']}")
         lines.append(f"「{cite['snippet']}」")

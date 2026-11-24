@@ -2,49 +2,57 @@
 
 from __future__ import annotations
 
+import json
 import time
+from collections.abc import Iterator
+from typing import Any
+
+from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
+from starlette.concurrency import run_in_threadpool
 
 from ..errors import E_INPUT_INVALID, DocMindError
-from ..http_types import RequestContext, SseStream
 from ..rag.answer import build_answer, stream_pieces
+from ..schemas import QueryRequest
+from ..state import AppState
+
+router = APIRouter()
+
+_SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 
-def query(ctx: RequestContext) -> SseStream:
-    state = ctx.state
-    question = str(ctx.body.get("question") or "").strip()
+def _sse(event: dict[str, Any]) -> str:
+    return f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+
+@router.post("/v1/query", response_class=StreamingResponse)
+async def query(request: Request, body: QueryRequest) -> StreamingResponse:
+    state: AppState = request.app.state.docmind
+    question = body.question.strip()
     if not question:
         raise DocMindError(E_INPUT_INVALID, "问题不能为空")
 
-    root_ids = [str(x) for x in (ctx.body.get("root_ids") or [])]
-    try:
-        top_k = int(ctx.body.get("top_k") or 8)
-    except (TypeError, ValueError):
-        top_k = 8
-
-    citations = state.index.search(question, root_ids, top_k)
+    # 检索涉及 sqlite 连接与文件 IO，放线程池避免阻塞事件循环（AGENTS.md §7.6）
+    citations = await run_in_threadpool(state.index.search, question, body.root_ids, body.top_k)
     answer, no_hit = build_answer(question, citations)
     pieces = stream_pieces(answer)
 
-    def gen():
-        yield {"type": "status", "message": "检索完成，正在整理"}
+    def gen() -> Iterator[str]:
+        yield _sse({"type": "status", "message": "检索完成，正在整理"})
         for piece in pieces:
-            yield {"type": "delta", "text": piece}
+            yield _sse({"type": "delta", "text": piece})
             time.sleep(0.012)
-        yield {"type": "citations", "citations": citations}
-        yield {
-            "type": "done",
-            "finish_reason": "stop",
-            "no_hit": no_hit,
-            "m0": True,
-        }
+        yield _sse({"type": "citations", "citations": citations})
+        yield _sse({"type": "done", "finish_reason": "stop", "no_hit": no_hit, "m0": True})
 
     state.logger.info(
         "问答完成",
-        extra={"extra_fields": {"trace_id": ctx.trace_id, "citations": len(citations), "no_hit": no_hit}},
+        extra={
+            "extra_fields": {
+                "trace_id": body.trace_id,
+                "citations": len(citations),
+                "no_hit": no_hit,
+            }
+        },
     )
-    return SseStream(gen())
-
-
-ROUTES = [
-    ("POST", "/v1/query", query),
-]
+    return StreamingResponse(gen(), media_type="text/event-stream", headers=_SSE_HEADERS)

@@ -6,11 +6,12 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
 
 _INFINITE = 0xFFFFFFFF
 
 
-def watch(parent_pid: int, on_exit) -> None:
+def watch(parent_pid: int, on_exit: Callable[[], None]) -> None:
     """在后台线程里等待父进程退出，然后回调 on_exit。"""
     if parent_pid <= 0:
         return
@@ -18,14 +19,14 @@ def watch(parent_pid: int, on_exit) -> None:
     thread.start()
 
 
-def _watch_loop(parent_pid: int, on_exit) -> None:
+def _watch_loop(parent_pid: int, on_exit: Callable[[], None]) -> None:
     if sys.platform == "win32":
         _watch_windows(parent_pid, on_exit)
     else:
         _watch_posix(parent_pid, on_exit)
 
 
-def _watch_windows(parent_pid: int, on_exit) -> None:
+def _watch_windows(parent_pid: int, on_exit: Callable[[], None]) -> None:
     import ctypes
     from ctypes import wintypes
 
@@ -53,7 +54,7 @@ def _watch_windows(parent_pid: int, on_exit) -> None:
         kernel32.CloseHandle(handle)
 
 
-def _watch_posix(parent_pid: int, on_exit) -> None:
+def _watch_posix(parent_pid: int, on_exit: Callable[[], None]) -> None:
     while True:
         time.sleep(5)
         try:

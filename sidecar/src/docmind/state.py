@@ -24,5 +24,5 @@ class AppState:
     version: str = VERSION
 
     @classmethod
-    def build(cls, token: str, data_dir: Path, logger: logging.Logger) -> "AppState":
+    def build(cls, token: str, data_dir: Path, logger: logging.Logger) -> AppState:
         return cls(token=token, data_dir=data_dir, logger=logger, index=IndexStore(data_dir))
