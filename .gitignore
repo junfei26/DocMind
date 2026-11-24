@@ -15,7 +15,11 @@ node_modules/
 # Python
 sidecar/**/__pycache__/
 sidecar/.venv/
+*.egg-info/
+*.pyc
 .pytest_cache/
+pytest-of-*/
+tmp[0-9]*/
 .mypy_cache/
 .ruff_cache/
 
