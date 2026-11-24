@@ -21,12 +21,15 @@ foreach ($line in Get-Content $openapiPath -Encoding utf8) {
     }
 }
 
-# 2) 从实现取 route
+# 2) 从实现取 route（FastAPI 装饰器 `@router.get("/path")`；兼容旧式 ("GET", "/path"）
 $implRoutes = @{}
 foreach ($file in Get-ChildItem $apiDir -Filter '*.py') {
     foreach ($line in Get-Content $file.FullName -Encoding utf8) {
-        if ($line -match '\(\s*"(GET|POST|PUT|DELETE)",\s*"([^"]+)"') {
-            $implRoutes["$($Matches[2])"] = $true
+        if ($line -match '^\s*@(app|router)\.(get|post|put|delete)\(\s*"([^"]+)"') {
+            $implRoutes[$Matches[3]] = $true
+        }
+        elseif ($line -match '\(\s*"(GET|POST|PUT|DELETE)",\s*"([^"]+)"') {
+            $implRoutes[$Matches[2]] = $true
         }
     }
 }

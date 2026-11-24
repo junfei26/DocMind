@@ -152,10 +152,27 @@ $headers = @{ 'X-Sidecar-Token' = $token; 'X-Trace-Id' = 'smoke-trace' }
 $engineOut = Join-Path $root '.cache\smoke-engine.out'
 $engineErr = Join-Path $root '.cache\smoke-engine.err'
 
-$engine = Start-Process -FilePath 'python' -WorkingDirectory (Join-Path $root 'sidecar') `
-    -ArgumentList @('-X', 'utf8', '-m', 'docmind', '--host', '127.0.0.1', '--port', "$EnginePort",
-    '--token', $token, '--data-dir', $engineData, '--log-level', 'info') `
-    -PassThru -NoNewWindow -RedirectStandardOutput $engineOut -RedirectStandardError $engineErr
+# 引擎启动三级回退：打包 exe（贴近生产）→ uv run（P0-1 后的解释器/依赖）→ 系统 python（M0 遗留）
+$engineExe = Join-Path $root 'build\bin\sidecar\docmind-sidecar.exe'
+$engineArgs = @('--host', '127.0.0.1', '--port', "$EnginePort",
+    '--token', $token, '--data-dir', $engineData, '--log-level', 'info')
+if (Test-Path $engineExe) {
+    Write-Host "  引擎来源: exe（$($engineExe)）" -ForegroundColor DarkGray
+    $engine = Start-Process -FilePath $engineExe -ArgumentList $engineArgs `
+        -PassThru -NoNewWindow -RedirectStandardOutput $engineOut -RedirectStandardError $engineErr
+}
+elseif (Test-Tool 'uv') {
+    Write-Host '  引擎来源: uv run python -m docmind' -ForegroundColor DarkGray
+    $engine = Start-Process -FilePath 'uv' -WorkingDirectory (Join-Path $root 'sidecar') `
+        -ArgumentList (@('run', 'python', '-X', 'utf8', '-m', 'docmind') + $engineArgs) `
+        -PassThru -NoNewWindow -RedirectStandardOutput $engineOut -RedirectStandardError $engineErr
+}
+else {
+    Write-Host '  引擎来源: 系统 python -m docmind' -ForegroundColor DarkGray
+    $engine = Start-Process -FilePath 'python' -WorkingDirectory (Join-Path $root 'sidecar') `
+        -ArgumentList (@('-X', 'utf8', '-m', 'docmind') + $engineArgs) `
+        -PassThru -NoNewWindow -RedirectStandardOutput $engineOut -RedirectStandardError $engineErr
+}
 
 $engineReady = Wait-Until -TimeoutSeconds 30 -Condition {
     (Test-Path $engineOut) -and ((Get-Content $engineOut -Raw) -match '"event"')

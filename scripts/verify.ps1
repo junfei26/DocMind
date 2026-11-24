@@ -87,43 +87,44 @@ Skip-Step 'frontend: eslint' 'M1 接入 eslint'
 Skip-Step 'frontend: vitest' 'M1 接入 vitest'
 
 # ---- P2 引擎 --------------------------------------------------------------
-if (Test-Tool 'python') {
-    Invoke-Step 'python: compileall' { python -m compileall -q (Join-Path $root 'sidecar\src') }
-    if (python -c "import pytest" 2>$null) {
-        Invoke-Step 'python: pytest' {
-            Push-Location (Join-Path $root 'sidecar')
-            python -m pytest -q
-            Pop-Location
-        }
+if (Test-Tool 'uv') {
+    Invoke-Step 'python: uv sync' {
+        Push-Location (Join-Path $root 'sidecar')
+        uv sync --extra dev --frozen
+        Pop-Location
     }
-    else {
-        Skip-Step 'python: pytest' '当前解释器未安装 pytest'
+    Invoke-Step 'python: pytest' {
+        Push-Location (Join-Path $root 'sidecar')
+        uv run pytest -q
+        Pop-Location
     }
-    if (Test-Tool 'ruff') {
-        Invoke-Step 'python: ruff' { ruff check (Join-Path $root 'sidecar\src') }
+    Invoke-Step 'python: ruff' {
+        Push-Location (Join-Path $root 'sidecar')
+        uv run ruff check src tests
+        Pop-Location
     }
-    else {
-        Skip-Step 'python: ruff' '未安装 ruff'
-    }
-    if (Test-Tool 'mypy') {
-        Invoke-Step 'python: mypy' {
-            Push-Location (Join-Path $root 'sidecar')
-            mypy src
-            Pop-Location
-        }
-    }
-    else {
-        Skip-Step 'python: mypy' '未安装 mypy'
+    # mypy strict 必须进门禁：单独手工跑等于没跑（ADR 0002）
+    Invoke-Step 'python: mypy' {
+        Push-Location (Join-Path $root 'sidecar')
+        uv run mypy src
+        Pop-Location
     }
 }
+elseif (Test-Tool 'python') {
+    Invoke-Step 'python: compileall' { python -m compileall -q (Join-Path $root 'sidecar\src') }
+    Skip-Step 'python: pytest' '未安装 uv（P0-1 起引擎与测试依赖 sidecar/.venv）'
+    Skip-Step 'python: ruff' '未安装 uv'
+    Skip-Step 'python: mypy' '未安装 uv'
+}
 else {
-    Skip-Step 'python' '未安装 python'
+    Skip-Step 'python' '未安装 python/uv'
 }
 
 # ---- 契约一致性 ------------------------------------------------------------
 Invoke-Step 'check-openapi' { & (Join-Path $PSScriptRoot 'check-openapi.ps1') }
 
 # ---- 构建 ----------------------------------------------------------------
+# 注意顺序：wails build -clean 会清空 build\bin，必须先构建 P1 再打包 sidecar。
 if (-not $SkipWailsBuild) {
     if (Test-Tool 'wails') {
         Invoke-Step 'wails build' { wails build -clean -platform windows/amd64 }
@@ -131,6 +132,13 @@ if (-not $SkipWailsBuild) {
     else {
         Skip-Step 'wails build' '未安装 wails CLI'
     }
+}
+
+if (Test-Tool 'uv') {
+    Invoke-Step 'sidecar: pyinstaller 打包' { & (Join-Path $PSScriptRoot 'build-sidecar.ps1') }
+}
+else {
+    Skip-Step 'sidecar: pyinstaller 打包' '未安装 uv'
 }
 
 # ---- 端到端冒烟 ----------------------------------------------------------
@@ -149,7 +157,7 @@ if (Test-Tool 'govulncheck') {
 else {
     Skip-Step 'govulncheck' '未安装 govulncheck'
 }
-Skip-Step 'pip-audit' 'M1 引入第三方依赖后再纳入'
+Skip-Step 'pip-audit' 'P2-4/CI 纳入（P0-1 已引入第三方依赖）'
 Skip-Step 'pnpm audit' '当前使用 npm，M1 切换 pnpm 后纳入'
 
 # ---- 汇总 ----------------------------------------------------------------
