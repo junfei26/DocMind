@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "questions": [
+    {
+      "question": "违约金比例是多少？",
+      "expect_keywords": ["0.5%", "违约金"],
+      "expect_citation_file": "采购合同.txt",
+      "expect_no_hit": false
+    },
+    {
+      "question": "第一期功能什么时候完成联调？",
+      "expect_keywords": ["2026-12-15"],
+      "expect_citation_file": "notes.md",
+      "expect_no_hit": false
+    },
+    {
+      "question": "火星殖民计划的时间表是什么？",
+      "expect_keywords": [],
+      "expect_citation_file": "",
+      "expect_no_hit": true
+    }
+  ]
+}
