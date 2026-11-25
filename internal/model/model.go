@@ -33,21 +33,55 @@ type Citation struct {
 
 // QueryRequest 是 P1 → P2 的提问请求。
 type QueryRequest struct {
-	TraceID string   `json:"trace_id"`
-	RootIDs []string `json:"root_ids"`
-	Question string  `json:"question"`
-	TopK    int      `json:"top_k,omitempty"`
+	TraceID  string      `json:"trace_id"`
+	RootIDs  []string    `json:"root_ids"`
+	Question string      `json:"question"`
+	TopK     int         `json:"top_k,omitempty"`
+	LLM      *LLMConfig  `json:"llm,omitempty"`
+	RAG      *RAGOptions `json:"rag,omitempty"`
+}
+
+// RAGOptions 是随提问传给 P2 的检索参数（来自 config.yaml 的 rag 段）。
+// 不传时由 P2 用自己的默认值，保证接口向后兼容。
+type RAGOptions struct {
+	MinScore         float64 `json:"min_score"`
+	MaxContextTokens int     `json:"max_context_tokens"`
+}
+
+// IndexOptions 是索引任务的切块参数（来自 config.yaml 的 rag 段）。
+type IndexOptions struct {
+	ChunkSize    int `json:"chunk_size"`
+	ChunkOverlap int `json:"chunk_overlap"`
+}
+
+// LLMConfig 是随请求传给 P2 的 OpenAI 兼容端点参数（来自 config.yaml）。
+// API Key 不走这里：经 X-LLM-Key 请求头传递（§6.1，P1-4 接凭据管理器）。
+type LLMConfig struct {
+	BaseURL        string  `json:"base_url"`
+	Model          string  `json:"model"`
+	Temperature    float64 `json:"temperature"`
+	MaxTokens      int     `json:"max_tokens"`
+	TimeoutSeconds int     `json:"timeout_seconds"`
+}
+
+// QueryEventError 是 SSE error 事件的负载（LLM 失败/流中断）。
+type QueryEventError struct {
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+	Hint      string `json:"hint,omitempty"`
+	Retryable bool   `json:"retryable"`
 }
 
 // QueryEvent 是 P2 SSE 单条事件。
 type QueryEvent struct {
-	Type         string     `json:"type"`
-	Text         string     `json:"text,omitempty"`
-	Message      string     `json:"message,omitempty"`
-	Citations    []Citation `json:"citations,omitempty"`
-	NoHit        bool       `json:"no_hit,omitempty"`
-	FinishReason string     `json:"finish_reason,omitempty"`
-	M0           bool       `json:"m0,omitempty"`
+	Type         string           `json:"type"`
+	Text         string           `json:"text,omitempty"`
+	Message      string           `json:"message,omitempty"`
+	Citations    []Citation       `json:"citations,omitempty"`
+	NoHit        bool             `json:"no_hit,omitempty"`
+	FinishReason string           `json:"finish_reason,omitempty"`
+	M0           bool             `json:"m0,omitempty"`
+	Error        *QueryEventError `json:"error,omitempty"`
 }
 
 // Job 是索引任务状态。
@@ -75,9 +109,9 @@ type Health struct {
 
 // Capabilities 是引擎能力自述。
 type Capabilities struct {
-	API            string   `json:"api"`
-	Version        string   `json:"version"`
-	Extensions     []string `json:"extensions"`
-	ModelState     string   `json:"model_state"`
-	LLMConfigured  bool     `json:"llm_configured"`
+	API           string   `json:"api"`
+	Version       string   `json:"version"`
+	Extensions    []string `json:"extensions"`
+	ModelState    string   `json:"model_state"`
+	LLMConfigured bool     `json:"llm_configured"`
 }

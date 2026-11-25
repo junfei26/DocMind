@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+
+	"docmind/internal/model"
 )
 
 // 稳定错误码：前端逻辑只依赖 code，不依赖文案。
@@ -106,6 +108,18 @@ func From(err error) *Error {
 		return e
 	}
 	return Wrap(err, CodeInternal, "内部错误", Hint("请把 trace_id 和日志一起反馈"))
+}
+
+// FromErrorEvent 把 P2 SSE error 事件的负载规整成 *Error。
+// code/message 已是稳定信封字段，直接透传；空负载兜底为 E_INTERNAL。
+func FromErrorEvent(ev *model.QueryEventError) *Error {
+	if ev == nil || ev.Code == "" {
+		return New(CodeInternal, "引擎返回了未知错误")
+	}
+	e := New(ev.Code, ev.Message)
+	e.Hint = ev.Hint
+	e.Retryable = ev.Retryable
+	return e
 }
 
 // Is 判断错误是否为指定 code。

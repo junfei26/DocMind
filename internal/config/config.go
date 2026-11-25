@@ -72,7 +72,7 @@ func Default() *Config {
 			TimeoutSeconds: 120,
 		},
 		RAG: RAG{
-			TopK: 8, MinScore: 0.35, ChunkSize: 512, ChunkOverlap: 64,
+			TopK: 8, MinScore: 0.5, ChunkSize: 512, ChunkOverlap: 64, // min_score 0.5：bge 无关对 <0.42、相关对 >=0.6（P1-2 实测）
 			MaxContextTokens: 6000,
 		},
 		Ingest: Ingest{

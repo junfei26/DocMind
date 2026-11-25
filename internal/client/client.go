@@ -129,10 +129,14 @@ func (c *Client) Capabilities(ctx context.Context, traceID string) (model.Capabi
 }
 
 // StartIndex 创建索引任务，立即返回 job_id。
-func (c *Client) StartIndex(ctx context.Context, traceID string, roots []model.Root) (string, error) {
+// opts 为切块参数（来自 config.yaml 的 rag 段），零值表示让 P2 用默认值。
+func (c *Client) StartIndex(ctx context.Context, traceID string, roots []model.Root, opts model.IndexOptions) (string, error) {
 	payload := map[string]any{
 		"trace_id": traceID,
 		"roots":    roots,
+	}
+	if opts.ChunkSize > 0 || opts.ChunkOverlap > 0 {
+		payload["options"] = opts
 	}
 	resp, err := c.do(ctx, http.MethodPost, "/v1/index", payload, traceID)
 	if err != nil {
@@ -159,7 +163,8 @@ func (c *Client) Job(ctx context.Context, traceID, jobID string) (model.Job, err
 }
 
 // Query 发起流式问答；每个 SSE 事件回调一次。回调返回错误即中断。
-func (c *Client) Query(ctx context.Context, traceID string, req model.QueryRequest, onEvent func(model.QueryEvent) error) error {
+// llmKey 非空时经 X-LLM-Key 头传给 P2（P1 是唯一持有密钥的一方，§6.1）。
+func (c *Client) Query(ctx context.Context, traceID string, req model.QueryRequest, llmKey string, onEvent func(model.QueryEvent) error) error {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return apperr.Wrap(err, apperr.CodeInternal, "序列化提问失败")
@@ -172,6 +177,9 @@ func (c *Client) Query(ctx context.Context, traceID string, req model.QueryReque
 	hreq.Header.Set("X-Trace-Id", traceID)
 	hreq.Header.Set("Content-Type", "application/json")
 	hreq.Header.Set("Accept", "text/event-stream")
+	if llmKey != "" {
+		hreq.Header.Set("X-LLM-Key", llmKey)
+	}
 
 	resp, err := c.hc.Do(hreq)
 	if err != nil {

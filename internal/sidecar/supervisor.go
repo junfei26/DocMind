@@ -588,6 +588,10 @@ func buildEnv(o Options, spec execSpec) []string {
 		"PATH": true, "SYSTEMROOT": true, "WINDIR": true, "TEMP": true, "TMP": true,
 		"LOCALAPPDATA": true, "APPDATA": true, "USERPROFILE": true, "COMSPEC": true,
 		"NUMBER_OF_PROCESSORS": true, "PROCESSOR_ARCHITECTURE": true, "SYSTEMDRIVE": true,
+		// P1-2：嵌入模型经 HuggingFace 下载，国内用户常用 HF_ENDPOINT 指向镜像；
+		// DOCMIND_MODELS_DIR 允许开发/冒烟把模型缓存指向仓库 .cache（避免重复下载）
+		"HF_ENDPOINT":        true,
+		"DOCMIND_MODELS_DIR": true,
 	}
 	env := make([]string, 0, 32)
 	for _, kv := range os.Environ() {
@@ -604,6 +608,10 @@ func buildEnv(o Options, spec execSpec) []string {
 		"PYTHONIOENCODING=utf-8",
 		"PYTHONDONTWRITEBYTECODE=1",
 		"HF_HOME="+filepath.Join(o.DataDir, "models", "hf"),
+		// HF 的 xet 传输后端有自己的缓存目录，不受 HF_HOME 约束；
+		// 显式收进 <data>，避免模型下载污染 %USERPROFILE%\.cache（§7.1）。
+		"HF_XET_CACHE="+filepath.Join(o.DataDir, "models", "hf", "xet"),
+		"XDG_CACHE_HOME="+filepath.Join(o.DataDir, "cache"),
 		"DOCMIND_HOME="+o.DataDir,
 		"OMP_NUM_THREADS=2",
 		"TOKENIZERS_PARALLELISM=false",

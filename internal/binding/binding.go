@@ -194,7 +194,11 @@ func (b *Binding) StartIndex(rootIDs []string) (string, error) {
 
 	trace := id.New()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	jobID, err := cli.StartIndex(ctx, trace, roots)
+	rag := b.deps.Config.RAG
+	jobID, err := cli.StartIndex(ctx, trace, roots, model.IndexOptions{
+		ChunkSize:    rag.ChunkSize,
+		ChunkOverlap: rag.ChunkOverlap,
+	})
 	cancel()
 	if err != nil {
 		return "", err
@@ -308,7 +312,9 @@ func (b *Binding) Ask(question string, rootIDs []string, topK int) (string, erro
 			RootIDs:  rootIDs,
 			Question: question,
 			TopK:     topK,
-		}, func(ev model.QueryEvent) error {
+			LLM:      b.llmConfig(),
+			RAG:      b.ragOptions(),
+		}, b.llmAPIKey(), func(ev model.QueryEvent) error {
 			switch ev.Type {
 			case "delta":
 				b.emit(event.ChatDelta, map[string]any{
@@ -329,6 +335,13 @@ func (b *Binding) Ask(question string, rootIDs []string, topK int) (string, erro
 					"no_hit":        ev.NoHit,
 					"m0":            ev.M0,
 				})
+			case "error":
+				// P2 流式失败（不重试，§5.4）：转发 chat:error，前端提供"重试"按钮
+				payload := map[string]any{
+					"message_id": msgID,
+					"error":      apperr.FromErrorEvent(ev.Error),
+				}
+				b.emit(event.ChatError, payload)
 			}
 			return nil
 		})
@@ -342,6 +355,43 @@ func (b *Binding) Ask(question string, rootIDs []string, topK int) (string, erro
 	}()
 
 	return msgID, nil
+}
+
+// llmAPIKey 返回当前可用的 LLM 密钥。
+//
+// 过渡实现（P1-4 之前）：读 DOCMIND_LLM_KEY 环境变量。密钥永不落 config.yaml、
+// 永不进日志（AGENTS.md §8.2-10）。P1-4 接入 Windows 凭据管理器后，这里改为
+// 从凭据管理器读取，调用方无需改动。
+func (b *Binding) llmAPIKey() string {
+	return strings.TrimSpace(os.Getenv("DOCMIND_LLM_KEY"))
+}
+
+// ragOptions 把 config.yaml 的 rag 段随请求下发给 P2（§11-D：字段即契约）。
+func (b *Binding) ragOptions() *model.RAGOptions {
+	rag := b.deps.Config.RAG
+	return &model.RAGOptions{
+		MinScore:         rag.MinScore,
+		MaxContextTokens: rag.MaxContextTokens,
+	}
+}
+
+// llmConfig 组装随请求传给 P2 的 LLM 参数；只有已配置密钥才启用
+// （未配置时 P2 走本地摘要回退，并在 done.m0 里标注）。
+func (b *Binding) llmConfig() *model.LLMConfig {
+	if b.llmAPIKey() == "" {
+		return nil
+	}
+	cfg := b.deps.Config.LLM
+	if cfg.BaseURL == "" || cfg.Model == "" {
+		return nil
+	}
+	return &model.LLMConfig{
+		BaseURL:        cfg.BaseURL,
+		Model:          cfg.Model,
+		Temperature:    cfg.Temperature,
+		MaxTokens:      cfg.MaxTokens,
+		TimeoutSeconds: cfg.TimeoutSeconds,
+	}
 }
 
 // CancelAsk 取消进行中的提问。
@@ -389,9 +439,9 @@ func (b *Binding) SetAPIKey(provider, key string) error {
 		apperr.Hint("M1 将接入 Windows 凭据管理器"))
 }
 
-// HasAPIKey 是否已配置密钥。
+// HasAPIKey 是否已配置密钥（P1-4 前以 DOCMIND_LLM_KEY 为准）。
 func (b *Binding) HasAPIKey(provider string) (bool, error) {
-	return false, nil
+	return b.llmAPIKey() != "", nil
 }
 
 // TestLLM 连通性测试。
