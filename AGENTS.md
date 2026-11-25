@@ -478,7 +478,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 
 - 默认 `chunk_size=512 tokens`、`overlap=64`；**优先按结构切**（标题/页/sheet/slide/段落），结构块小于 128 tokens 再合并，避免语义截断。
 - `chunk_id = sha1(rel_path + "|" + locator + "|" + str(start) + "|" + str(end))`（稳定、可复现）。
-- `locator` 规范：PDF→`p12`（页码）；Word→`para:N`（N 为正文段落序号，从 1 起；python-docx 无法计算渲染页码，P1-1 登记取代原 `p12`）；Excel→`sheet:S1!r4:r30`（S 后为 sheet 序号，r 后为行号区间）；PPT→`slide:7`；纯文本类（txt/md/csv/html/json 等）→`line:N`（该块起始行号；P1-1 当前实现为**每个非空行一块**，P1-2 改为按段落累积到 token 上限再切，见 backlog S-9）；音频→`t00:01:23.400-00:01:58.100`；图片→`page:1`。
+- `locator` 规范：PDF→`p12`（页码）；Word→`para:N`（N 为正文段落序号，从 1 起；python-docx 无法计算渲染页码，P1-1 登记取代原 `p12`）；Excel→`sheet:S1!r4:r30`（S 后为 sheet 序号，r 后为行号区间）；PPT→`slide:7`；纯文本类（txt/md/csv/html/json 等）→`line:N`（该 chunk 起始行号；P1-2 起相邻同标题小块先合并再按 512/64 切分，不再逐行成块，见 backlog S-9）；音频→`t00:01:23.400-00:01:58.100`；图片→`page:1`。
 - 每个 chunk 必须带 `title_path`（如 `合同 > 第三条 违约责任`）以便引用可读。
 
 ### 7.4 引用（Citation）契约
@@ -537,7 +537,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 
 ### 8.2 安全与隐私
 
-10. ❌ API Key 出现在：源码、`config.yaml`、`.env` 提交、日志、URL query、前端 `localStorage`、崩溃报告。只能用 Windows 凭据管理器 + 内存。
+10. ❌ API Key 出现在：源码、`config.yaml`、`.env` 提交、日志、URL query、前端 `localStorage`、崩溃报告。只能用 Windows 凭据管理器 + 内存。（P1-4 之前的过渡实现：`DOCMIND_LLM_KEY` 环境变量，仅限本机调试；P1-4 完成后必须删除该路径）
 11. ❌ 把用户提问原文或文件全文发往**非用户配置**的第三方端点；❌ 默认开启遥测/统计。
 12. ❌ 停用 CSP、开启 `eval`、把远程页面加载进 WebView、用 `shell.openExternal` 打开未经校验的 URL。
 13. ❌ 跳过路径授权校验（`..`、symlink、UNC 路径、盘符根目录 `C:\` 作为 root 需二次确认）。
@@ -719,7 +719,8 @@ llm:
   timeout_seconds: 120
 rag:
   top_k: 8
-  min_score: 0.35
+  # 0.5 依据 P1-2 实测：bge-small-zh-v1.5 无关对余弦 ~0.24-0.42，相关对 >=0.6，0.35 无区分度
+  min_score: 0.5
   chunk_size: 512
   chunk_overlap: 64
   max_context_tokens: 6000

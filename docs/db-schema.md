@@ -1,4 +1,4 @@
-# 数据库结构（落地态，P0-2）
+﻿# 数据库结构（落地态，P0-2）
 
 两个库分属两个进程：`app.db`（唯一写入方 P1）与 `index.db`（唯一写入方 P2），
 **禁止跨进程同时写同一个库文件**（AGENTS.md §3.1）。
@@ -99,15 +99,24 @@ CREATE TABLE chunks (
 );
 CREATE INDEX idx_chunks_doc ON chunks(doc_id);
 
--- 关键词兜底（BM25 + RRF，P1-2 接入）；P0-2 只建表不写入
+-- 关键词兜底（BM25，P1-2 起写入）；text 列存 CJK bigram 预处理后的文本
+-- （unicode61 分词器下中文不可分词，索引与查询两侧统一 2-gram）
 CREATE VIRTUAL TABLE fts_chunks USING fts5(
   chunk_id UNINDEXED, text, tokenize='unicode61'
 );
+
+-- 向量检索（P1-2 迁移 0002 创建；需要先加载 sqlite-vec 扩展，
+-- 扩展不可用时该迁移被跳过并告警，FTS 兜底仍完整可用）
+CREATE VIRTUAL TABLE vec_chunks USING vec0(
+  chunk_id TEXT PRIMARY KEY,
+  embedding FLOAT[512] distance_metric=cosine
+);
 ```
 
-- `vec_chunks`（sqlite-vec 虚拟表，维度随嵌入模型）在 P1-2 引入 sqlite-vec 后
-  由迁移 0002 创建——vec0 需要先加载扩展才能建表，故不进 0001。
-- 全文缓存是解析中间产物，放 `<data>/index/text/<doc_id>.txt`（可安全删除、可重建）。
+- `vec_chunks` 维度随默认嵌入模型 bge-small-zh-v1.5（512）；写入格式为
+  float32 紧凑 BLOB（`struct.pack`）。同 chunk_id 重复索引不重算（向量缓存）。
+- 全文缓存目录 `index/text/` 仅在 M0→P1 升级导入时读取（旧数据转成单个
+  line:1 块），新索引不再写该目录。
 
 ## 规则
 

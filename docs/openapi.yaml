@@ -48,7 +48,7 @@ paths:
                   extensions:
                     type: array
                     items: { type: string }
-                  model_state: { type: string, enum: [not_loaded, loading, ready] }
+                  model_state: { type: string, enum: [not_loaded, loading, ready, unavailable] }
                   llm_configured: { type: boolean }
                   indexed_files: { type: integer }
 
@@ -65,6 +65,12 @@ paths:
               required: [roots]
               properties:
                 trace_id: { type: string }
+                options:
+                  type: object
+                  description: 切块参数（来自 config.yaml 的 rag 段；缺省用服务端默认值）
+                  properties:
+                    chunk_size: { type: integer, default: 512 }
+                    chunk_overlap: { type: integer, default: 64 }
                 roots:
                   type: array
                   items:
@@ -127,7 +133,11 @@ paths:
         - `status`：阶段提示
         - `delta`：增量文本
         - `citations`：引用数组（在 done 之前发送）
-        - `done`：`{finish_reason, no_hit, m0}`
+        - `done`：`{finish_reason, no_hit, m0}`（m0 仅在未配置 LLM 的本地摘要回退时为 true）
+        - `error`：`{error:{code,message,hint,retryable}}`（流中断/LLM 失败；error 后不再有 done）
+        请求可带 `llm`（OpenAI 兼容端点参数，来自 P1 的 config.yaml）；
+        API Key 经 `X-LLM-Key` 请求头传递（仅 P1 持有）。无 `llm` 时回退本地检索摘要。
+        无命中（no_hit=true）时直接返回固定话术，不调用 LLM。
       requestBody:
         required: true
         content:
@@ -142,6 +152,21 @@ paths:
                   type: array
                   items: { type: string }
                 top_k: { type: integer, default: 8 }
+                rag:
+                  type: object
+                  description: 检索参数（来自 config.yaml 的 rag 段；缺省用服务端默认值）
+                  properties:
+                    min_score: { type: number, default: 0.5 }
+                    max_context_tokens: { type: integer, default: 6000 }
+                llm:
+                  type: object
+                  required: [base_url, model]
+                  properties:
+                    base_url: { type: string, description: OpenAI 兼容根地址（含 /v1） }
+                    model: { type: string }
+                    temperature: { type: number, default: 0.2 }
+                    max_tokens: { type: integer, default: 2048 }
+                    timeout_seconds: { type: integer, default: 120 }
       responses:
         '200':
           description: SSE 事件流

@@ -80,7 +80,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify.ps1
 ## 数据目录
 
 `%LOCALAPPDATA%\DocMind\`（可用 `DOCMIND_HOME` 覆盖）
-内含 `config/`、`logs/`、`index/`、`models/`、`roots.json`。
+内含 `config/`、`db/app.db`、`index/index.db`、`models/`、`logs/`。
 **用户自己的文件永远只读**——应用不会修改、移动或删除它们。
 
 ## 常用环境变量
@@ -91,5 +91,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify.ps1
 | `DOCMIND_DEV=1` | 开发模式：引擎固定 8765、日志 debug |
 | `DOCMIND_PYTHON` | 指定 Python 解释器 |
 | `DOCMIND_SIDECAR` | 指定引擎可执行文件 |
+| `DOCMIND_LLM_KEY` | 过渡：LLM 密钥（P1-4 接入凭据管理器后废弃，仅本机调试用） |
+| `HF_ENDPOINT` | 模型下载镜像（如 `https://hf-mirror.com`） |
 | `DOCMIND_STRICT_SIDECAR=1` | 禁止回退到 `python -m docmind`（发版校验用） |
 | `DOCMIND_LOG_LEVEL` | `debug` / `info` / `warn` / `error` |

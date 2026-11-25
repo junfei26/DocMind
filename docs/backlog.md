@@ -13,6 +13,18 @@ M0 的具体取舍见 `docs/adr/0001-m0-scope.md`（已被 ADR 0002 部分取代
 dispatch.py），结构块落 chunks 表（locator/ title_path/chunk_id 契约化），
 testdata/docs 放入四类真实样本；文本类改为逐行结构块。
 
+**P1-2 / P1-3 已完成（2026-11-24）**：结构优先切块（<128 合并、512/64 重叠，
+S-9 关闭）、fastembed bge-small-zh-v1.5 向量（sqlite-vec 0002 迁移，cosine）、
+FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/query` 契约
+新增 llm 参数与 X-LLM-Key 头），无命中短路、流开始后不重试；smoke 加 stub LLM
+断言 [1] 角标。嵌入模型默认离线未缓存时自动降级 FTS（capabilities.model_state 上报）。
+
+**P1-2 / P1-3 收尾（2026-11-25）**：config.yaml 的 `rag` 段真正接线——`min_score`
+（检索阈值）、`chunk_size`/`chunk_overlap`（索引切块）、`max_context_tokens`（上下文预算）
+经请求下发，改配置即生效；P1 到引擎补上 `X-LLM-Key` 透传（过渡实现读
+`DOCMIND_LLM_KEY`，P1-4 接凭据管理器后替换）；HF Xet 缓存收进
+`<data>/models/hf/xet`，模型下载不再污染 `%USERPROFILE%\.cache`。
+
 ---
 
 ## P0 — 先修这三件（不修会持续误导后续开发）
@@ -136,7 +148,7 @@ testdata/docs 放入四类真实样本；文本类改为逐行结构块。
 | S-6 | 前端 `M0` 徽标文案硬编码在 locales 里，接 LLM 后要删 | `locales/zh-CN.ts` |
 | S-7 | `.gitattributes` 只加了二进制规则（PDF/Office/图片），脚本与文本的换行策略仍未统一 | 初始化时补 |
 | S-8 | ~~中文 PDF 无样本：CJK 文本提取（ToUnicode）未验证，核心场景有盲区~~ | 已补 `testdata/docs/采购合同-中文.pdf`（非嵌入 Identity-H CIDFontType2 + 非平凡 ToUnicode CMap，纯标准库生成，可用 `python testdata/make-fixtures.py` 重建）；`test_cn_pdf_extracts_chinese_via_tounicode` 覆盖 pdfplumber 路径、`test_cn_pdf_pypdf_fallback_also_decodes_chinese` 覆盖 pypdf 回退路径，两条都断言中文原文且不得出现 `(cid:`（2026-11-24） |
-| S-9 | 文本类当前"每个非空行一块"：大 txt/csv 会产生海量 chunk 与逐条 INSERT | `ingest/dispatch.py`，由 P1-2 改为按段落累积切块 |
+| S-9 | ~~文本类当前"每个非空行一块"~~ | 已随 P1-2 结构优先切块关闭（相邻同标题块合并，§7.3） |
 
 ---
 
