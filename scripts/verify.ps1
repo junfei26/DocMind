@@ -160,6 +160,15 @@ else {
 Skip-Step 'pip-audit' 'P2-4/CI 纳入（P0-1 已引入第三方依赖）'
 Skip-Step 'pnpm audit' '当前使用 npm，M1 切换 pnpm 后纳入'
 
+# ---- 收尾：恢复 dev 依赖 --------------------------------------------------
+# 打包步骤用 --extra build 会剪掉 dev extra；恢复它，避免门禁跑完后
+# `uv run pytest` 报 "Failed to spawn: pytest"（反复踩过的坑）。
+if (Test-Tool 'uv') {
+    Push-Location (Join-Path $root 'sidecar')
+    uv sync --extra dev --frozen 2>&1 | Out-Null
+    Pop-Location
+}
+
 # ---- 汇总 ----------------------------------------------------------------
 Write-Host ""
 Write-Host "---------------- 汇总 ----------------" -ForegroundColor Cyan

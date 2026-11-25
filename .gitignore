@@ -19,7 +19,7 @@ sidecar/.venv/
 *.pyc
 .pytest_cache/
 pytest-of-*/
-tmp[0-9]*/
+tmp*/
 .mypy_cache/
 .ruff_cache/
 

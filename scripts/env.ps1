@@ -15,9 +15,14 @@ $env:GOTMPDIR = Join-Path $root '.cache\gotmp'
 $env:npm_config_cache = Join-Path $root '.cache\npm'
 $env:UV_CACHE_DIR = Join-Path $root '.cache\uv'
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $root '.cache\uv-python'
+# 临时目录也收进仓库：否则 pytest 会在 sidecar/ 下生成 pytest-of-*，它带异常 ACL，
+# 直接让 `go build ./...` 报 "Access is denied"（2026-11-25 踩过）。
+$env:TMP = Join-Path $root '.cache\tmp'
+$env:TEMP = $env:TMP
+$env:TMPDIR = $env:TMP
 $env:PYTHONPATH = Join-Path $root 'sidecar\src'
 $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 $env:CGO_ENABLED = '0'
 
-New-Item -ItemType Directory -Force -Path $env:GOPATH, $env:GOCACHE, $env:GOMODCACHE, $env:GOTMPDIR, $env:npm_config_cache | Out-Null
+New-Item -ItemType Directory -Force -Path $env:GOPATH, $env:GOCACHE, $env:GOMODCACHE, $env:GOTMPDIR, $env:npm_config_cache, $env:UV_CACHE_DIR, $env:TMP | Out-Null
