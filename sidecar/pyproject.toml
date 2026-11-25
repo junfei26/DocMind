@@ -15,6 +15,12 @@ dependencies = [
     "python-docx>=1.1",
     "openpyxl>=3.1",
     "python-pptx>=1.0",
+    # P1-2：向量检索（bge-small-zh-v1.5，512 维，无 torch）
+    "fastembed>=0.3",
+    "sqlite-vec>=0.1.6",
+    # P1-2/P1-3：prompt 模板（§7.5 jinja2.StrictUndefined）与 OpenAI 兼容流式客户端
+    "jinja2>=3.1",
+    "httpx>=0.27",
 ]
 
 [project.optional-dependencies]
@@ -47,7 +53,8 @@ src = ["src"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "SIM", "ASYNC", "S", "A"]
-ignore = ["S101"]
+# S101: pytest 断言；S701: rag 提示词为纯文本模板（非 HTML），autoescape=False 是有意为之
+ignore = ["S101", "S701"]
 
 [tool.mypy]
 python_version = "3.11"
