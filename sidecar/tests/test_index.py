@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 
 from docmind.index.store import IndexStore, JobRegistry, RootSpec, doc_id_for, extract_terms
+from docmind.rag.retriever import Retriever
 
 REPO = Path(__file__).resolve().parents[2]
 DOCS = REPO / "testdata" / "docs"
@@ -44,7 +45,7 @@ def test_migration_creates_all_tables(tmp_path: Path) -> None:
             version = conn.execute(
                 "SELECT COALESCE(MAX(version), 0) FROM schema_migrations"
             ).fetchone()[0]
-            assert version == 1
+            assert version >= 2, "0002 vec_chunks 迁移应已应用（sqlite-vec 可用时）"
         finally:
             conn.close()
     finally:
@@ -66,7 +67,7 @@ def test_scan_and_search_returns_citation(tmp_path: Path) -> None:
         assert job["indexed"] == 2
         assert job["skipped"] >= 1
 
-        citations = store.search("违约金比例", ["r1"], 5)
+        citations = Retriever(store).search("违约金比例", ["r1"], 5)
         assert citations, "应命中合同内容"
         first = citations[0]
         assert first["display_name"] == "合同.txt"
@@ -97,7 +98,7 @@ def test_scan_real_corpus_covers_four_document_types(tmp_path: Path) -> None:
         assert stats["files"] >= 6
         assert stats["chunks"] >= stats["files"]
 
-        citations = store.search("违约金比例", ["r1"], 5)
+        citations = Retriever(store).search("违约金比例", ["r1"], 5)
         rel_paths = [c["rel_path"] for c in citations]
         assert any(p.endswith("采购合同.txt") for p in rel_paths)
         assert any(p.endswith("采购合同.docx") for p in rel_paths), "docx 违约金条款应命中"
@@ -108,7 +109,11 @@ def test_scan_real_corpus_covers_four_document_types(tmp_path: Path) -> None:
         assert docx_cite["locator"].startswith("para:")
 
         sheet_cite = next(
-            (c for c in store.search("服务器单价", ["r1"], 5) if c["rel_path"].endswith(".xlsx")),
+            (
+                c
+                for c in Retriever(store).search("服务器单价", ["r1"], 5)
+                if c["rel_path"].endswith(".xlsx")
+            ),
             None,
         )
         assert sheet_cite is not None, "xlsx 应可命中"
@@ -117,7 +122,7 @@ def test_scan_real_corpus_covers_four_document_types(tmp_path: Path) -> None:
         slide_cite = next(
             (
                 c
-                for c in store.search("测试环境资源紧张", ["r1"], 5)
+                for c in Retriever(store).search("测试环境资源紧张", ["r1"], 5)
                 if c["rel_path"].endswith(".pptx")
             ),
             None,
@@ -128,7 +133,7 @@ def test_scan_real_corpus_covers_four_document_types(tmp_path: Path) -> None:
         page_cite = next(
             (
                 c
-                for c in store.search("penalty clause", ["r1"], 5)
+                for c in Retriever(store).search("penalty clause", ["r1"], 5)
                 if c["rel_path"].endswith(".pdf")
             ),
             None,
@@ -140,7 +145,7 @@ def test_scan_real_corpus_covers_four_document_types(tmp_path: Path) -> None:
         cn_cite = next(
             (
                 c
-                for c in store.search("合同编号", ["r1"], 8)
+                for c in Retriever(store).search("合同编号", ["r1"], 8)
                 if c["rel_path"].endswith("采购合同-中文.pdf")
             ),
             None,
@@ -167,7 +172,7 @@ def test_reopen_keeps_index(tmp_path: Path) -> None:
     reopened = IndexStore(data_dir)
     try:
         assert reopened.stats()["files"] == 2
-        citations = reopened.search("违约金比例", ["r1"], 5)
+        citations = Retriever(reopened).search("违约金比例", ["r1"], 5)
         assert citations
         assert citations[0]["display_name"] == "合同.txt"
     finally:
@@ -211,7 +216,7 @@ def test_legacy_index_json_imported(tmp_path: Path) -> None:
     try:
         assert store.stats()["files"] == 1
         assert store.stats()["chunks"] == 1, "旧全文缓存应转为单个 line:1 块"
-        citations = store.search("违约金比例", ["r1"], 5)
+        citations = Retriever(store).search("违约金比例", ["r1"], 5)
         assert citations
         assert citations[0]["rel_path"] == "合同.txt"
     finally:
@@ -226,7 +231,7 @@ def test_search_without_hit_is_empty(tmp_path: Path) -> None:
         jobs.create("job-2")
         store.scan([RootSpec(id="r1", path=str(corpus))], jobs, "job-2")
 
-        assert store.search("完全不存在的主题zzz", ["r1"], 5) == []
+        assert Retriever(store).search("完全不存在的主题zzz", ["r1"], 5) == []
     finally:
         store.close()
 
@@ -240,6 +245,31 @@ def test_low_coverage_jaccard_guard_rejects_partial_overlap(tmp_path: Path) -> N
         jobs.create("job-3")
         store.scan([RootSpec(id="r1", path=str(corpus))], jobs, "job-3")
 
-        assert store.search("火星殖民计划的时间表是什么", ["r1"], 5) == []
+        assert Retriever(store).search("火星殖民计划的时间表是什么", ["r1"], 5) == []
     finally:
         store.close()
+
+
+def test_scan_chunk_options_change_chunk_count(tmp_path: Path) -> None:
+    """POST /v1/index 的 options（来自 config.rag）必须真的影响切块结果。"""
+    target = DOCS / "采购合同.txt"
+
+    narrow_store = IndexStore(tmp_path / "narrow")
+    jobs = JobRegistry()
+    jobs.create("j1")
+    try:
+        narrow_store.scan([RootSpec(id="r1", path=str(target))], jobs, "j1", 64, 8)
+        narrow = narrow_store.stats()["chunks"]
+    finally:
+        narrow_store.close()
+
+    wide_store = IndexStore(tmp_path / "wide")
+    jobs2 = JobRegistry()
+    jobs2.create("j2")
+    try:
+        wide_store.scan([RootSpec(id="r1", path=str(target))], jobs2, "j2", 512, 64)
+        wide = wide_store.stats()["chunks"]
+    finally:
+        wide_store.close()
+
+    assert narrow > wide, f"chunk_size=64 应切出更多块（{narrow} vs {wide}）"

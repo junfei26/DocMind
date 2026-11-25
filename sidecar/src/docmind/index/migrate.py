@@ -10,7 +10,7 @@ import datetime as _dt
 import re
 import sqlite3
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 _MIGRATIONS_DIR: Final[Path] = Path(__file__).parent / "migrations"
 _VERSION_RE = re.compile(r"^(\d{4})_")
@@ -22,11 +22,17 @@ def now_string() -> str:
     return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
 
 
-def apply_migrations(conn: sqlite3.Connection, migrations_dir: Path | None = None) -> None:
+def apply_migrations(
+    conn: sqlite3.Connection,
+    migrations_dir: Path | None = None,
+    on_skip: Any | None = None,
+) -> None:
     """把 migrations_dir 下未应用的迁移依次应用到 conn。
 
     约定：conn 处于 autocommit（isolation_level=None）；每个迁移用
     BEGIN/COMMIT 包成单事务，中途失败整体回滚。
+    on_skip(name, exc) 用于可跳过的迁移（如 sqlite-vec 扩展缺失时的
+    vec_chunks：不记录版本、下次启动重试）；未提供回调则照常抛错。
     """
     directory = migrations_dir or _MIGRATIONS_DIR
     conn.execute(
@@ -49,11 +55,17 @@ def apply_migrations(conn: sqlite3.Connection, migrations_dir: Path | None = Non
         # applied_at 只可能是安全字符集（RFC3339），此处内插无注入面
         marker = (
             f"INSERT INTO schema_migrations (version, applied_at) "  # noqa: S608
-            f"VALUES ({version}, '{now_string()}');"  # noqa: S608 —— version 是文件名整数，applied_at 是 RFC3339，无外部输入
+            f"VALUES ({version}, '{now_string()}');"
         )
         script = f"BEGIN;\n{body}\n{marker}\nCOMMIT;"
         try:
             conn.executescript(script)
+        except sqlite3.OperationalError as exc:
+            conn.execute("ROLLBACK")
+            if "no such module" in str(exc).lower() and on_skip is not None:
+                on_skip(name, exc)  # 如 vec0：扩展缺失，跳过且不记录版本
+                continue
+            raise
         except Exception:
             conn.execute("ROLLBACK")
             raise

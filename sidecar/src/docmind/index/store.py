@@ -1,8 +1,9 @@
-"""本地索引：扫描 / 结构块落库（index.db）/ 检索。
+"""本地索引：扫描 / 结构块切块 / 嵌入落库（index.db）/ 两路检索。
 
-P1-1 起所有格式统一走 ingest.dispatch 解析为结构块（locator + title_path + text），
-写入 chunks 表；检索对块打分，引用的 chunk_id 即 index.db 主键（§7.4）。
-P1-2 将在此之上接入 token 切块、sqlite-vec 与 FTS5 + RRF 融合。
+P1-2：结构块经 chunking.splitter 按 §7.3 切成 token 块（512/64，<128 合并），
+向量写入 sqlite-vec 的 vec_chunks（cosine），关键词走 FTS5（CJK bigram 预处理，
+unicode61 分词器下可用 BM25）。检索层只提供 vector_search / keyword_search
+两路候选，融合（RRF）在 rag/retriever 里完成。
 """
 
 from __future__ import annotations
@@ -12,13 +13,15 @@ import json
 import os
 import re
 import sqlite3
+import struct
 import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from ..errors import E_NOT_FOUND, DocMindError
+from ..chunking import build_chunks
+from ..errors import DocMindError
 from ..ingest import dispatch
 from ..ingest import text as text_ingest
 from .migrate import apply_migrations, now_string
@@ -36,10 +39,12 @@ SKIP_DIR_NAMES = {
 
 MAX_SNIPPET = 180
 
-# 命中判定：命中词的字数 / 问题的总词字数。低于该比例视为"只是碰巧有几个字相同"。
-# 例：「火星殖民计划的时间表」只会命中「时间」→ 2/22 ≈ 0.09，判为无命中；
-# 「违约金比例是多少」命中「违约/约金」→ 4/14 ≈ 0.29，判为命中。
+# 命中判定：FTS 候选块中命中词的字数 / 问题的总词字数。
+# 低于该比例视为"只是碰巧有几个字相同"，宁可不答也不编造（AGENTS.md §7.4）。
+# 例：「火星殖民计划的时间表」对 notes.md 只命中「时间」→ 2/24 ≈ 0.08，判为无命中。
 MIN_COVERAGE = 0.2
+
+_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
 
 
 @dataclass(frozen=True)
@@ -122,16 +127,40 @@ def doc_id_for(root_id: str, rel_path: str) -> str:
     return hashlib.sha1(f"{root_id}|{rel_path}".encode()).hexdigest()  # noqa: S324
 
 
-class IndexStore:
-    """文件元数据 + 结构块（index.db）+ 检索。"""
+def pack_vector(vec: list[float]) -> bytes:
+    """float32 紧凑字节流（sqlite-vec 的 BLOB 输入格式，little-endian）。"""
+    return struct.pack(f"<{len(vec)}f", *vec)
 
-    def __init__(self, data_dir: Path) -> None:
+
+def _fts_text(text: str) -> str:
+    """CJK 连续串转 2-gram（空格分隔），配合 unicode61 分词器使 BM25 对中文可用。"""
+
+    def repl(match: re.Match[str]) -> str:
+        run = match.group(0)
+        if len(run) < 2:
+            return run
+        return " ".join(run[i : i + 2] for i in range(len(run) - 1))
+
+    return _CJK_RUN_RE.sub(repl, text)
+
+
+class IndexStore:
+    """文件元数据 + 结构块 + 向量/关键词索引（index.db）+ 两路检索。"""
+
+    def __init__(
+        self,
+        data_dir: Path,
+        encoder: Any | None = None,
+        logger: Any | None = None,
+    ) -> None:
         self.root = data_dir / "index"
         self.db_path = self.root / "index.db"
         self.legacy_meta_path = self.root / "index.json"
         self.legacy_text_dir = self.root / "text"  # M0 的全文缓存，只读用于升级
         self._lock = threading.Lock()
         self.root.mkdir(parents=True, exist_ok=True)
+        self.encoder = encoder
+        self._log = logger
 
         # autocommit：迁移器与业务各自控制事务边界
         self._db = sqlite3.connect(str(self.db_path), check_same_thread=False)
@@ -139,19 +168,55 @@ class IndexStore:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA busy_timeout=5000")
         self._db.execute("PRAGMA foreign_keys=ON")
-        apply_migrations(self._db)
+        self.vec_enabled = _load_vec_extension(self._db)
+        apply_migrations(
+            self._db,
+            on_skip=self._on_migration_skip if logger is not None else None,
+        )
+        if logger is not None and not self.vec_enabled:
+            logger.warning("sqlite-vec 扩展不可用，向量检索未启用（FTS5 兜底仍可用）")
         self._import_legacy()
+
+    def _on_migration_skip(self, name: str, exc: Exception) -> None:
+        if self._log is not None:
+            self._log.warning(
+                "迁移已跳过（依赖缺失，下次启动重试）",
+                extra={"extra_fields": {"migration": name, "err": str(exc)}},
+            )
 
     def close(self) -> None:
         with self._lock:
             self._db.close()
 
+    # ---- sqlite-vec -------------------------------------------------------
+    def _vec_ids_exist(self, chunk_ids: list[str]) -> set[str]:
+        """查询已存在向量的 chunk_id（向量缓存：重复索引只嵌入新增块）。"""
+        if not self.vec_enabled or not chunk_ids:
+            return set()
+        try:
+            existing: set[str] = set()
+            for cid in chunk_ids:
+                row = self._db.execute(
+                    "SELECT 1 FROM vec_chunks WHERE chunk_id = ?", (cid,)
+                ).fetchone()
+                if row:
+                    existing.add(cid)
+            return existing
+        except sqlite3.OperationalError:
+            return set()
+
+    def _delete_doc_vectors(self, chunk_ids: list[str]) -> None:
+        if not self.vec_enabled:
+            return
+        for cid in chunk_ids:
+            self._db.execute("DELETE FROM vec_chunks WHERE chunk_id = ?", (cid,))
+
     # ---- 旧数据迁移 ------------------------------------------------------
     def _import_legacy(self) -> None:
         """把 M0 的 index.json 导入空库（尽力而为）。
 
-        M0 的全文缓存（index/text/<doc_id>.txt）若仍在，整文件转成单个
-        line:1 块，保证升级后旧索引仍可检索；重新索引后升级为结构块。
+        M0 的全文缓存若仍在，整文件转成单个 line:1 块并写入 FTS，保证升级后
+        旧索引仍可检索；重新索引后升级为结构块 + 向量。
         """
         if not self.legacy_meta_path.exists():
             return
@@ -193,13 +258,14 @@ class IndexStore:
                         text = cached.read_text(encoding="utf-8")
                     except OSError:
                         continue
+                    chunk_id = dispatch.chunk_id_for(rel_path, "line:1", 0, len(text))
                     self._db.execute(
                         """INSERT OR IGNORE INTO chunks
                              (chunk_id, doc_id, locator, title_path,
                               start_off, end_off, text, created_at)
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                         (
-                            dispatch.chunk_id_for(rel_path, "line:1", 0, len(text)),
+                            chunk_id,
                             str(doc_id),
                             "line:1",
                             Path(item.get("abs_path", "")).name,
@@ -209,16 +275,29 @@ class IndexStore:
                             now_string(),
                         ),
                     )
+                    self._db.execute(
+                        "INSERT OR IGNORE INTO fts_chunks (chunk_id, text) VALUES (?, ?)",
+                        (chunk_id, _fts_text(text)),
+                    )
             self._db.execute("COMMIT")
         except Exception:
             self._db.execute("ROLLBACK")
             raise
 
     # ---- 扫描 -----------------------------------------------------------
-    def scan(self, roots: list[RootSpec], jobs: JobRegistry, job_id: str) -> None:
+    def scan(
+        self,
+        roots: list[RootSpec],
+        jobs: JobRegistry,
+        job_id: str,
+        chunk_size: int = 512,
+        chunk_overlap: int = 64,
+    ) -> None:
+        """扫描并建索引；chunk_size/overlap 由 config.rag 经 /v1/index.options 传入。"""
         jobs.update(job_id, stage="scan", file="")
         candidates = self._collect(roots, jobs, job_id)
         jobs.update(job_id, stage="parse", total=len(candidates), done=0)
+        warned_no_encoder = False
 
         for index, (root, abs_path) in enumerate(candidates, start=1):
             rel = _rel(root.path, abs_path)
@@ -236,6 +315,35 @@ class IndexStore:
                 jobs.update(job_id, done=index)
                 continue
 
+            # chunk（§7.3 结构优先：<128 合并，>512 按 64 重叠切分）
+            jobs.update(job_id, stage="chunk")
+            chunks = build_chunks(blocks, chunk_size, chunk_overlap)
+            pairs = [
+                (block, dispatch.chunk_id_for(rel, block.locator, block.start_off, block.end_off))
+                for block in chunks
+                if not block.is_empty()
+            ]
+
+            # embed：向量缓存（同 chunk_id 不重算）；模型不可用降级为纯关键词
+            vectors: dict[str, bytes] = {}
+            if self.encoder is not None and self.vec_enabled and pairs:
+                jobs.update(job_id, stage="embed")
+                existing = self._vec_ids_exist([cid for _, cid in pairs])
+                missing = [(block, cid) for block, cid in pairs if cid not in existing]
+                if missing:
+                    vecs = self.encoder.embed([block.text for block, _ in missing])
+                    if vecs is None:
+                        if not warned_no_encoder:
+                            jobs.add_reason(
+                                job_id,
+                                "嵌入模型不可用（E_MODEL_NOT_READY），本次仅关键词索引",
+                            )
+                            warned_no_encoder = True
+                    else:
+                        vectors = {
+                            cid: pack_vector(v) for (_, cid), v in zip(missing, vecs, strict=False)
+                        }
+
             try:
                 stat = abs_path.stat()
             except OSError:
@@ -251,7 +359,8 @@ class IndexStore:
                         ext=abs_path.suffix.lower(),
                         size=stat.st_size if stat else 0,
                         mtime_ns=stat.st_mtime_ns if stat else 0,
-                        blocks=blocks,
+                        blocks=chunks,
+                        vectors=vectors,
                     )
             except sqlite3.Error as exc:
                 jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
@@ -277,9 +386,16 @@ class IndexStore:
         ext: str,
         size: int,
         mtime_ns: int,
-        blocks: list[dispatch.Block],
+        blocks: list[Any],
+        vectors: dict[str, bytes] | None = None,
     ) -> None:
-        """文件元数据 + 全部结构块在一个事务内替换（可重复索引）。"""
+        """文件元数据 + 结构块 + FTS + 向量在一个事务内替换（可重复索引）。"""
+        old_ids = [
+            row[0]
+            for row in self._db.execute(
+                "SELECT chunk_id FROM chunks WHERE doc_id = ?", (doc_id,)
+            ).fetchall()
+        ]
         self._db.execute("BEGIN")
         try:
             self._db.execute(
@@ -297,20 +413,25 @@ class IndexStore:
                      deleted_at = NULL""",
                 (doc_id, root_id, rel_path, abs_path, ext, size, mtime_ns, now_string()),
             )
+            for cid in old_ids:
+                self._db.execute("DELETE FROM fts_chunks WHERE chunk_id = ?", (cid,))
+            self._delete_doc_vectors(old_ids)
             self._db.execute("DELETE FROM chunks WHERE doc_id = ?", (doc_id,))
+
             created = now_string()
             for block in blocks:
                 if block.is_empty():
                     continue
+                chunk_id = dispatch.chunk_id_for(
+                    rel_path, block.locator, block.start_off, block.end_off
+                )
                 self._db.execute(
                     """INSERT INTO chunks
                          (chunk_id, doc_id, locator, title_path,
                           start_off, end_off, text, created_at)
                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
-                        dispatch.chunk_id_for(
-                            rel_path, block.locator, block.start_off, block.end_off
-                        ),
+                        chunk_id,
                         doc_id,
                         block.locator,
                         block.title_path,
@@ -320,6 +441,16 @@ class IndexStore:
                         created,
                     ),
                 )
+                self._db.execute(
+                    "INSERT INTO fts_chunks (chunk_id, text) VALUES (?, ?)",
+                    (chunk_id, _fts_text(block.text)),
+                )
+            if vectors and self.vec_enabled:
+                for cid, blob in vectors.items():
+                    self._db.execute(
+                        "INSERT INTO vec_chunks (chunk_id, embedding) VALUES (?, ?)",
+                        (cid, blob),
+                    )
             self._db.execute("COMMIT")
         except Exception:
             self._db.execute("ROLLBACK")
@@ -362,89 +493,123 @@ class IndexStore:
         else:
             jobs.add_reason(job_id, f"不在白名单 {rel}（{path.suffix or '无扩展名'}）")
 
-    # ---- 检索 -----------------------------------------------------------
-    def search(self, question: str, root_ids: list[str], top_k: int) -> list[dict[str, Any]]:
-        terms = extract_terms(question)
-        if not terms:
-            raise DocMindError(E_NOT_FOUND, "问题里没有可检索的关键词")
+    # ---- 检索：两路候选（融合在 rag/retriever） ---------------------------
+    def vector_search(
+        self,
+        query_vec: list[float],
+        root_ids: list[str],
+        limit: int,
+        min_similarity: float,
+    ) -> list[dict[str, Any]]:
+        """向量 KNN 候选（按余弦相似度过滤），vec 不可用/无向量时返回空。"""
+        if not self.vec_enabled:
+            return []
+        # 带根过滤时多取一些，过滤后仍尽量接近 limit
+        k = min(limit * 4 if root_ids else limit, 256)
+        try:
+            rows = self._db.execute(
+                "SELECT chunk_id, distance FROM vec_chunks "
+                "WHERE embedding MATCH ? AND k = ?",
+                (pack_vector(query_vec), k),
+            ).fetchall()
+        except sqlite3.OperationalError:
+            return []
+
+        by_id = {
+            cid: 1.0 - float(distance)
+            for cid, distance in rows
+            if 1.0 - float(distance) >= min_similarity
+        }
+        if not by_id:
+            return []
+        candidates = self._chunk_metadata(list(by_id), root_ids)
+        out: list[dict[str, Any]] = []
+        for cand in candidates:
+            cand["score"] = by_id[cand["chunk_id"]]
+            out.append(cand)
+        out.sort(key=lambda c: c["score"], reverse=True)
+        return out[:limit]
+
+    def keyword_search(
+        self, terms: set[str], root_ids: list[str], limit: int
+    ) -> list[dict[str, Any]]:
+        """FTS5 BM25 候选 + 覆盖率守卫（宁缺毋滥，§7.4）。"""
+        quoted = " OR ".join(f'"{t}"' for t in sorted(terms)[:64])
+        if not quoted:
+            return []
         total_chars = sum(len(t) for t in terms) or 1
+        params: list[Any] = [quoted]
+        sql = (
+            "SELECT c.chunk_id, c.locator, c.title_path, c.text, "
+            "f.root_id, f.rel_path, f.abs_path, bm25(fts_chunks) AS rank "
+            "FROM fts_chunks "
+            "JOIN chunks c ON c.chunk_id = fts_chunks.chunk_id "
+            "JOIN files f ON f.doc_id = c.doc_id "
+            "WHERE fts_chunks MATCH ? AND f.deleted_at IS NULL"
+        )  # noqa: S608 —— 拼接的只是占位符序列，值经参数绑定
+        if root_ids:
+            placeholders = ",".join("?" for _ in root_ids)
+            sql += f" AND f.root_id IN ({placeholders})"
+            params.extend(root_ids)
+        sql += " ORDER BY rank LIMIT ?"
+        params.append(limit)
 
-        with self._lock:
-            sql = (
-                "SELECT c.chunk_id, c.locator, c.title_path, c.text, "
-                "f.root_id, f.rel_path, f.abs_path "
-                "FROM chunks c JOIN files f ON f.doc_id = c.doc_id "
-                "WHERE f.deleted_at IS NULL"
-            )  # noqa: S608 —— 拼接的只是占位符序列，值经参数绑定
-            params: list[str] = []
-            if root_ids:
-                placeholders = ",".join("?" for _ in root_ids)
-                sql += f" AND f.root_id IN ({placeholders})"
-                params = list(root_ids)
-            rows = self._db.execute(sql, params).fetchall()
-
-        hits: list[dict[str, Any]] = []
-        for chunk_id, locator, title_path, text, root_id, rel_path, abs_path in rows:
-            score = 0.0
-            best_pos = -1
-            best_weight = 0
-            matched_chars = 0
-            for term in terms:
-                count = text.count(term)
-                if not count:
-                    continue
-                weight = len(term)
-                score += count * weight
-                matched_chars += weight
-                if weight > best_weight:
-                    pos = text.find(term)
-                    if pos >= 0:
-                        best_weight = weight
-                        best_pos = pos
-            if score <= 0:
+        rows = self._db.execute(sql, params).fetchall()
+        out: list[dict[str, Any]] = []
+        for chunk_id, locator, title_path, text, root_id, rel_path, abs_path, rank in rows:
+            matched = sum(len(t) for t in terms if t in text)
+            if matched / total_chars < MIN_COVERAGE:
                 continue
-            # 覆盖率过低说明只是零星字面重合，宁可不答也不编造（AGENTS.md §7.4）
-            if matched_chars / total_chars < MIN_COVERAGE:
-                continue
-
-            pos = best_pos if best_pos >= 0 else 0
-            hits.append(
+            pos = -1
+            for term in sorted(terms, key=len, reverse=True):
+                pos = text.find(term)
+                if pos >= 0:
+                    break
+            out.append(
                 {
-                    "score": score,
                     "chunk_id": chunk_id,
                     "locator": locator,
                     "title_path": title_path,
+                    "text": text,
+                    "root_id": root_id,
                     "rel_path": rel_path,
                     "abs_path": abs_path,
-                    "root_id": root_id,
-                    "snippet": _snippet(text, pos),
-                }
-            )
-
-        if not hits:
-            return []
-
-        hits.sort(key=lambda h: h["score"], reverse=True)
-        top = hits[: max(1, top_k)]
-        max_score = top[0]["score"] or 1.0
-
-        out: list[dict[str, Any]] = []
-        for i, hit in enumerate(top, start=1):
-            out.append(
-                {
-                    "index": i,
-                    "chunk_id": hit["chunk_id"],
-                    "root_id": hit["root_id"],
-                    "rel_path": hit["rel_path"],
-                    "abs_path": hit["abs_path"],
-                    "display_name": Path(hit["abs_path"]).name,
-                    "locator": hit["locator"],
-                    "title_path": hit["title_path"],
-                    "snippet": hit["snippet"],
-                    "score": round(min(hit["score"] / max_score, 1.0), 3),
+                    "snippet": _snippet(text, max(pos, 0)),
+                    "score": -float(rank),
                 }
             )
         return out
+
+    def _chunk_metadata(
+        self, chunk_ids: list[str], root_ids: list[str]
+    ) -> list[dict[str, Any]]:
+        """按 chunk_id 批量取块元数据（过滤已删除与根授权）。"""
+        placeholders = ",".join("?" for _ in chunk_ids)
+        params: list[Any] = list(chunk_ids)
+        sql = (
+            "SELECT c.chunk_id, c.locator, c.title_path, c.text, "  # noqa: S608 —— 占位符序列拼接，值经参数绑定
+            "f.root_id, f.rel_path, f.abs_path "
+            "FROM chunks c JOIN files f ON f.doc_id = c.doc_id "
+            f"WHERE c.chunk_id IN ({placeholders}) AND f.deleted_at IS NULL"
+        )
+        if root_ids:
+            ph = ",".join("?" for _ in root_ids)
+            sql += f" AND f.root_id IN ({ph})"
+            params.extend(root_ids)
+        rows = self._db.execute(sql, params).fetchall()
+        return [
+            {
+                "chunk_id": chunk_id,
+                "locator": locator,
+                "title_path": title_path,
+                "text": text,
+                "root_id": root_id,
+                "rel_path": rel_path,
+                "abs_path": abs_path,
+                "snippet": _snippet(text, 0),
+            }
+            for chunk_id, locator, title_path, text, root_id, rel_path, abs_path in rows
+        ]
 
     def stats(self) -> dict[str, int]:
         with self._lock:
@@ -452,7 +617,31 @@ class IndexStore:
                 "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL"
             ).fetchone()[0]
             chunks = self._db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
-        return {"files": int(files), "chunks": int(chunks)}
+            vectors = 0
+            if self.vec_enabled:
+                try:
+                    vectors = int(
+                        self._db.execute("SELECT COUNT(*) FROM vec_chunks").fetchone()[0]
+                    )
+                except sqlite3.OperationalError:
+                    vectors = 0
+        return {"files": int(files), "chunks": int(chunks), "vectors": vectors}
+
+
+def _load_vec_extension(conn: sqlite3.Connection) -> bool:
+    """加载 sqlite-vec 扩展；失败不影响启动（FTS 兜底）。"""
+    try:
+        # sqlite-vec 暂无类型标注（py.typed 缺失）
+        import sqlite_vec  # type: ignore[import-untyped]
+
+        conn.enable_load_extension(True)
+        try:
+            conn.load_extension(sqlite_vec.loadable_path())
+        finally:
+            conn.enable_load_extension(False)
+        return True
+    except Exception:
+        return False
 
 
 def _get_int(jobs: JobRegistry, job_id: str, key: str) -> int:
