@@ -22,20 +22,34 @@ async def start_index(request: Request, body: IndexStartRequest) -> IndexStartRe
 
     job_id = new_id()
     state.jobs.create(job_id)
+    options = body.options
     thread = threading.Thread(
-        target=_run_scan, args=(state, roots, job_id), name=f"index-{job_id[:8]}", daemon=True
+        target=_run_scan,
+        args=(state, roots, job_id, options.chunk_size, options.chunk_overlap),
+        name=f"index-{job_id[:8]}",
+        daemon=True,
     )
     thread.start()
     state.logger.info(
         "索引任务已创建",
-        extra={"extra_fields": {"job_id": job_id, "roots": len(roots), "trace_id": body.trace_id}},
+        extra={
+            "extra_fields": {
+                "job_id": job_id,
+                "roots": len(roots),
+                "chunk_size": options.chunk_size,
+                "chunk_overlap": options.chunk_overlap,
+                "trace_id": body.trace_id,
+            }
+        },
     )
     return IndexStartResponse(job_id=job_id)
 
 
-def _run_scan(state: AppState, roots: list[RootSpec], job_id: str) -> None:
+def _run_scan(
+    state: AppState, roots: list[RootSpec], job_id: str, chunk_size: int, chunk_overlap: int
+) -> None:
     try:
-        state.index.scan(roots, state.jobs, job_id)
+        state.index.scan(roots, state.jobs, job_id, chunk_size, chunk_overlap)
     except DocMindError as exc:
         state.jobs.update(job_id, state="failed", error=exc.message)
         state.logger.error("索引失败: %s", exc.message, extra={"extra_fields": {"job_id": job_id}})

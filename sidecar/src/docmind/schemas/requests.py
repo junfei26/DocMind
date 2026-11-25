@@ -26,6 +26,15 @@ class RootSpecIn(BaseModel):
         )
 
 
+class IndexOptions(BaseModel):
+    """切块参数（来自 P1 的 config.yaml rag 段；缺省时用契约默认值）。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    chunk_size: int = Field(default=512, ge=64, le=4096)
+    chunk_overlap: int = Field(default=64, ge=0, le=1024)
+
+
 class IndexStartRequest(BaseModel):
     """POST /v1/index 请求体。"""
 
@@ -33,6 +42,28 @@ class IndexStartRequest(BaseModel):
 
     trace_id: str = ""
     roots: list[RootSpecIn] = Field(min_length=1)
+    options: IndexOptions = Field(default_factory=IndexOptions)
+
+
+class LLMParams(BaseModel):
+    """OpenAI 兼容端点参数（来自 P1 的 config.yaml；Key 走 X-LLM-Key 头）。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    base_url: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    temperature: float = Field(default=0.2, ge=0, le=2)
+    max_tokens: int = Field(default=2048, ge=1, le=32768)
+    timeout_seconds: int = Field(default=120, ge=1, le=600)
+
+
+class RAGOptions(BaseModel):
+    """检索参数（来自 P1 的 config.yaml rag 段）。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    min_score: float = Field(default=0.5, ge=0.0, le=1.0)
+    max_context_tokens: int = Field(default=6000, ge=256, le=32000)
 
 
 class QueryRequest(BaseModel):
@@ -44,6 +75,8 @@ class QueryRequest(BaseModel):
     question: str
     root_ids: list[str] = Field(default_factory=list)
     top_k: int = Field(default=8, ge=1, le=100)
+    llm: LLMParams | None = None
+    rag: RAGOptions = Field(default_factory=RAGOptions)
 
 
 class TraceOnlyRequest(BaseModel):

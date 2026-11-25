@@ -31,5 +31,6 @@ async def capabilities(request: Request) -> CapabilitiesResponse:
     return CapabilitiesResponse(
         version=state.version,
         extensions=sorted(TEXT_EXTS | DOC_EXTS | MEDIA_EXTS),
+        model_state=state.encoder.state,
         indexed_files=state.index.stats()["files"],
     )
