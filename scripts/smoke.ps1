@@ -152,6 +152,12 @@ $headers = @{ 'X-Sidecar-Token' = $token; 'X-Trace-Id' = 'smoke-trace' }
 $engineOut = Join-Path $root '.cache\smoke-engine.out'
 $engineErr = Join-Path $root '.cache\smoke-engine.err'
 
+# P1-2：嵌入模型缓存放仓库 .cache（smoke 数据目录每次清空，不能重复下载模型）
+$env:DOCMIND_MODELS_DIR = Join-Path $root '.cache\models\fastembed'
+$env:HF_ENDPOINT = 'https://hf-mirror.com'
+$env:HF_HOME = Join-Path $root '.cache\models\hf'
+$env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'
+
 # 引擎启动三级回退：打包 exe（贴近生产）→ uv run（P0-1 后的解释器/依赖）→ 系统 python（M0 遗留）
 $engineExe = Join-Path $root 'build\bin\sidecar\docmind-sidecar.exe'
 $engineArgs = @('--host', '127.0.0.1', '--port', "$EnginePort",
@@ -248,6 +254,68 @@ try {
                 Assert-True (Test-Path $target.abs_path) "引用路径真实存在：$($target.display_name)"
             }
         }
+    }
+
+    # ---- P1-3：本地 stub LLM，验证 OpenAI 兼容流式 + [1] 引用映射 ----
+    $stubPort = $EnginePort + 1
+    $stubErr = Join-Path $root '.cache\llm-stub.err'
+    $stub = $null
+    $stubPy = 'python'
+    if (Test-Path (Join-Path $root 'sidecar\.venv\Scripts\python.exe')) {
+        $stubPy = Join-Path $root 'sidecar\.venv\Scripts\python.exe'
+    }
+    if (Test-Path (Join-Path $root 'scripts\llm-stub.py')) {
+        $stub = Start-Process -FilePath $stubPy `
+            -ArgumentList @((Join-Path $root 'scripts\llm-stub.py'), '--port', "$stubPort") `
+            -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $root '.cache\llm-stub.out') `
+            -RedirectStandardError $stubErr
+        $stubReady = Wait-Until -TimeoutSeconds 15 -Condition {
+            (Test-Path $stubErr) -and ((Get-Content $stubErr -Raw) -match 'listening')
+        }
+        Assert-True $stubReady "stub LLM 在 $stubPort 就绪"
+    }
+
+    if ($stub) {
+        try {
+            $llmHeaders = @{
+                'X-Sidecar-Token' = $token
+                'X-Trace-Id'      = 'smoke-trace'
+                'X-LLM-Key'       = 'stub-key'
+            }
+            $llmResp = Post-Json -Uri "$base/v1/query" -Headers $llmHeaders -Body @{
+                question = '违约金比例是多少？'
+                root_ids = @('smoke-root')
+                top_k    = 5
+                llm      = @{ base_url = "http://127.0.0.1:$stubPort/v1"; model = 'stub-model'; temperature = 0.2; max_tokens = 256 }
+            }
+            $llmEvents = @()
+            foreach ($sseLine in ($llmResp.Content -split "`n")) {
+                if ($sseLine -match '^data: (.+)$') {
+                    $llmEvents += ($Matches[1] | ConvertFrom-Json)
+                }
+            }
+            $llmAnswer = ($llmEvents | Where-Object { $_.type -eq 'delta' } | ForEach-Object { $_.text }) -join ''
+            $llmCite = $llmEvents | Where-Object { $_.type -eq 'citations' } | Select-Object -Last 1
+            $llmDone = $llmEvents | Where-Object { $_.type -eq 'done' } | Select-Object -Last 1
+            $llmErrorEvent = $llmEvents | Where-Object { $_.type -eq 'error' } | Select-Object -Last 1
+
+            Assert-True (-not $llmErrorEvent) "LLM 流没有 error 事件"
+            Assert-True ($llmAnswer -like '*[1]*') 'P1-3：答案含 [1] 角标'
+            Assert-True ([bool]$llmCite) 'P1-3：收到 citations 事件'
+            $llmCitations = @($llmCite.citations)
+            Assert-True ($llmCitations.Count -ge 1) 'P1-3：至少 1 条引用'
+            if ($llmCitations.Count -ge 1) {
+                Assert-True (Test-Path $llmCitations[0].abs_path) 'P1-3：引用可定位（abs_path 真实存在）'
+            }
+            Assert-True ([bool]$llmDone) 'P1-3：收到 done 事件'
+            Assert-True ($llmDone.no_hit -eq $false) 'P1-3：done.no_hit=false'
+        }
+        finally {
+            if ($stub -and -not $stub.HasExited) { Stop-Process -Id $stub.Id -Force -ErrorAction SilentlyContinue }
+        }
+    }
+    else {
+        Note-Skip 'P1-3 stub LLM 断言（缺少 scripts/llm-stub.py）'
     }
 
     $shutdown = Post-Json -Uri "$base/v1/admin/shutdown" -Headers $headers -Body @{}
