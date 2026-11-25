@@ -1,4 +1,4 @@
-# AGENTS.md — DocMind 本地文档问答桌面应用 · 工程契约
+﻿# AGENTS.md — DocMind 本地文档问答桌面应用 · 工程契约
 
 > **本文件是本仓库的唯一工程契约（Single Source of Truth）。**
 > 任何 AI 编码代理（Claude Code / Codex / Cursor / Copilot / Gemini CLI…）与人类开发者，在写第一行代码之前必须完整读完本文件，并在每次交付前逐条自查。
@@ -537,7 +537,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 
 ### 8.2 安全与隐私
 
-10. ❌ API Key 出现在：源码、`config.yaml`、`.env` 提交、日志、URL query、前端 `localStorage`、崩溃报告。只能用 Windows 凭据管理器 + 内存。（P1-4 之前的过渡实现：`DOCMIND_LLM_KEY` 环境变量，仅限本机调试；P1-4 完成后必须删除该路径）
+10. ❌ API Key 出现在：源码、`config.yaml`、`.env` 提交、日志、URL query、前端 `localStorage`、崩溃报告。只能用 Windows 凭据管理器 + 内存（P1-4 起：凭据管理器是唯一存储，读取只在 P1 内存中，经 `X-LLM-Key` 头传给 P2）。
 11. ❌ 把用户提问原文或文件全文发往**非用户配置**的第三方端点；❌ 默认开启遥测/统计。
 12. ❌ 停用 CSP、开启 `eval`、把远程页面加载进 WebView、用 `shell.openExternal` 打开未经校验的 URL。
 13. ❌ 跳过路径授权校验（`..`、symlink、UNC 路径、盘符根目录 `C:\` 作为 root 需二次确认）。

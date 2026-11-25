@@ -1,4 +1,4 @@
-# DocMind 后续任务清单（给 AI 的工作单）
+﻿# DocMind 后续任务清单（给 AI 的工作单）
 
 > 用法：一次只领一个任务，先读 `AGENTS.md` 对应章节，改动前先跑
 > `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` 确认基线是绿的。
@@ -91,13 +91,16 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
   - 流式开始后不重试（AGENTS.md §5.4）
 - **验收**：`smoke.ps1` 加入"答案含 `[1]` 且 citation 可定位"断言
 
-### P1-4 API Key 落 Windows 凭据管理器
+### P1-4 API Key 落 Windows 凭据管理器 ✅（2026-11-25 完成）
 
 - **目标**：`SetAPIKey` / `HasAPIKey` / `TestLLM` 从 `E_NOT_IMPLEMENTED` 变成真实实现，
   用 `github.com/zalando/go-keyring`，Key 只在 P1 内存 + 每次请求 header 传给 P2。
 - **验收**：
   - `config.yaml`、日志、崩溃报告里搜不到 Key
   - 删 Key 后提问返回 `E_LLM_UNAUTHORIZED` 并引导去设置页
+- **落地说明**：`internal/security/keyring.go`（zalando/go-keyring v0.2.8，service
+  `com.docmind.app`，account=provider）；`DOCMIND_LLM_KEY` 过渡路径已按 §8.2-10 删除；
+  `TestLLM` 用 `GET {base_url}/models` 做连通性判定；`GetSettings.HasAPIKey` 补填。
 
 ### P1-5 音频转写与图片 OCR
 
