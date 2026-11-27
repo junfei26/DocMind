@@ -1,6 +1,7 @@
 package binding_test
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +21,11 @@ const testKey = "sk-secret-do-not-leak"
 // newTestBinding 构造带内存凭据库的绑定（unit 可 mock，§8.4-28）。
 // 返回 deps 便于测试调整配置（Config 是共享指针）。
 func newTestBinding(t *testing.T) (*binding.Binding, *binding.Deps) {
+	return newTestBindingWithKeys(t, security.NewMemoryKeyring())
+}
+
+// newTestBindingWithKeys 允许注入自定义凭据实现（如故障注入）。
+func newTestBindingWithKeys(t *testing.T, keys security.Keyring) (*binding.Binding, *binding.Deps) {
 	t.Helper()
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	cfg := config.Default()
@@ -29,10 +35,19 @@ func newTestBinding(t *testing.T) (*binding.Binding, *binding.Deps) {
 		Version:    "test",
 		ConfigPath: cfgPath,
 		Config:     cfg,
-		Keys:       security.NewMemoryKeyring(),
+		Keys:       keys,
 	}
 	return binding.New(deps), &deps
 }
+
+// brokenKeyring 模拟凭据管理器被组策略禁用（Get 恒失败，非 NotFound）。
+type brokenKeyring struct{}
+
+func (brokenKeyring) SetKey(provider, key string) error { return nil }
+func (brokenKeyring) GetKey(provider string) (string, error) {
+	return "", errors.New("access is denied")
+}
+func (brokenKeyring) DeleteKey(provider string) error { return nil }
 
 // TestSetAPIKeyRoundtrip 凭据保存/查询/删除的主链路（P1-4）。
 func TestSetAPIKeyRoundtrip(t *testing.T) {
@@ -187,5 +202,86 @@ func TestErrorNeverContainsKey(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), testKey) {
 		t.Fatal("错误信息泄漏了 Key（§8.2-10 红线）")
+	}
+}
+
+// TestTestLLMBrokenKeyringReturnsInternal 修复 A：凭据读取失败 ≠ 未配置，
+// 必须返回 E_INTERNAL「读取凭据管理器失败」，而不是误导用户去重填 Key。
+func TestTestLLMBrokenKeyringReturnsInternal(t *testing.T) {
+	b, _ := newTestBindingWithKeys(t, brokenKeyring{})
+	_, err := b.TestLLM(testProvider)
+	if !apperr.Is(err, apperr.CodeInternal) {
+		t.Fatalf("凭据读取失败应映射 E_INTERNAL，得到 %v", err)
+	}
+	if !strings.Contains(err.Error(), "读取凭据管理器失败") {
+		t.Fatalf("message 应为「读取凭据管理器失败」: %v", err)
+	}
+	if strings.Contains(err.Error(), testKey) {
+		t.Fatal("错误信息泄漏 Key")
+	}
+}
+
+// TestTestLLMFallsBackToChatCompletion 修复 B：/models 返回 404 时回退
+// POST /chat/completions，2xx 视为连通成功。
+func TestTestLLMFallsBackToChatCompletion(t *testing.T) {
+	var gotModel string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.WriteHeader(http.StatusNotFound)
+		case "/v1/chat/completions":
+			body := make([]byte, r.ContentLength)
+			_, _ = r.Body.Read(body)
+			if strings.Contains(string(body), `"model":"test-model"`) {
+				gotModel = "test-model"
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"choices":[]}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	b, deps := newTestBinding(t)
+	deps.Config.LLM.BaseURL = srv.URL + "/v1"
+	if err := b.SetAPIKey(testProvider, testKey); err != nil {
+		t.Fatalf("SetAPIKey: %v", err)
+	}
+	result, err := b.TestLLM(testProvider)
+	if err != nil || !result.OK {
+		t.Fatalf("回退探测应成功: (%+v, %v)", result, err)
+	}
+	if !strings.Contains(result.Message, "不支持 /models") {
+		t.Fatalf("message 应提示端点不支持 /models: %q", result.Message)
+	}
+	if gotModel != "test-model" {
+		t.Fatal("回退请求应携带配置中的 model")
+	}
+}
+
+// TestTestLLMNonCompatibleEndpoint 修复 B 兜底：/models 与 /chat/completions 都 404，
+// 报「该地址不是 OpenAI 兼容端点」而不是泛化的 HTTP 404。
+func TestTestLLMNonCompatibleEndpoint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+
+	b, deps := newTestBinding(t)
+	deps.Config.LLM.BaseURL = srv.URL + "/v1"
+	if err := b.SetAPIKey(testProvider, testKey); err != nil {
+		t.Fatalf("SetAPIKey: %v", err)
+	}
+	_, err := b.TestLLM(testProvider)
+	if !apperr.Is(err, apperr.CodeLLMUpstream) {
+		t.Fatalf("应映射 E_LLM_UPSTREAM，得到 %v", err)
+	}
+	if !strings.Contains(err.Error(), "不是 OpenAI 兼容端点") {
+		t.Fatalf("message 应明确不是 OpenAI 兼容端点: %v", err)
+	}
+	var ae *apperr.Error
+	if !errors.As(err, &ae) || !strings.Contains(ae.Hint, "/v1") {
+		t.Fatalf("hint 应提示检查 /v1: %+v", err)
 	}
 }

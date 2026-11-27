@@ -3,9 +3,12 @@
 package binding
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -526,48 +529,129 @@ func (b *Binding) TestLLM(provider string) (TestResult, error) {
 		return TestResult{}, apperr.New(apperr.CodeInputInvalid, "尚未配置 LLM 地址或模型",
 			apperr.Hint("请打开设置填写 LLM 地址与模型"))
 	}
-	key, err := b.keys().GetKey(providerOrDefault(provider))
-	if errors.Is(err, security.ErrKeyNotFound) || (err == nil && strings.TrimSpace(key) == "") {
+	key, keyErr := b.keys().GetKey(providerOrDefault(provider))
+	if errors.Is(keyErr, security.ErrKeyNotFound) || (keyErr == nil && strings.TrimSpace(key) == "") {
 		return TestResult{}, apperr.New(apperr.CodeLLMUnauthorized, "尚未配置 API Key",
 			apperr.Hint("请打开设置填写 API Key"))
 	}
-	if err != nil {
-		return TestResult{}, apperr.Wrap(err, apperr.CodeInternal, "读取凭据失败")
+	if keyErr != nil {
+		// 凭据读取失败 ≠ 未配置：误导用户重填 Key 解决不了组策略问题（工作单 P2-1 §5-A）
+		return TestResult{}, apperr.New(apperr.CodeInternal, "读取凭据管理器失败",
+			apperr.Hint("凭据管理器可能被组策略禁用"))
 	}
-
-	url := strings.TrimRight(cfg.BaseURL, "/") + "/models"
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if reqErr != nil {
-		return TestResult{}, apperr.Wrap(reqErr, apperr.CodeInputInvalid, "LLM 地址无效")
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
 
 	start := time.Now()
-	resp, httpErr := http.DefaultClient.Do(req)
-	latency := time.Since(start).Milliseconds()
-	if httpErr != nil {
-		if ctx.Err() != nil {
-			return TestResult{}, apperr.New(apperr.CodeLLMTimeout, "LLM 连接超时", apperr.Retry())
-		}
-		return TestResult{}, apperr.New(apperr.CodeLLMUpstream, "LLM 不可达", apperr.Retry(),
-			apperr.Hint("检查网络或 LLM 地址"))
-	}
-	defer func() { _ = resp.Body.Close() }()
+	base := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 
+	first := b.llmProbe(http.MethodGet, base+"/models", key, nil)
+	if first.err != nil {
+		return TestResult{}, first.err
+	}
+	latency := time.Since(start).Milliseconds()
 	switch {
-	case resp.StatusCode >= 200 && resp.StatusCode < 300:
+	case first.statusCode >= 200 && first.statusCode < 300:
 		return TestResult{OK: true, LatencyMS: latency, Message: "连接成功"}, nil
-	case resp.StatusCode == 401 || resp.StatusCode == 403:
+	case first.statusCode == http.StatusUnauthorized || first.statusCode == http.StatusForbidden:
 		return TestResult{}, apperr.New(apperr.CodeLLMUnauthorized, "API Key 无效或已过期",
 			apperr.Hint("请打开设置重新填写 API Key"))
-	case resp.StatusCode == 429:
+	case first.statusCode == http.StatusTooManyRequests:
 		return TestResult{}, apperr.New(apperr.CodeLLMRateLimit, "LLM 供应商限流", apperr.Retry())
+	case first.statusCode == http.StatusNotFound,
+		first.statusCode == http.StatusMethodNotAllowed,
+		first.statusCode == http.StatusNotImplemented:
+		// /models 不被支持（如 Ollama 部分版本、网关）→ 回退真实对话端点（工作单 P2-1 §5-B）
+		return b.testLLMViaChatCompletion(start, base, cfg.Model, key)
 	default:
 		return TestResult{}, apperr.New(apperr.CodeLLMUpstream,
-			fmt.Sprintf("LLM 返回 HTTP %d", resp.StatusCode), apperr.Retry())
+			fmt.Sprintf("LLM 返回 HTTP %d", first.statusCode), apperr.Retry())
 	}
+}
+
+// chatProbeRequest 是 /chat/completions 回退探测的最小请求体。
+type chatProbeRequest struct {
+	Model     string             `json:"model"`
+	Messages  []chatProbeMessage `json:"messages"`
+	MaxTokens int                `json:"max_tokens"`
+	Stream    bool               `json:"stream"`
+}
+
+type chatProbeMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// testLLMViaChatCompletion 用一次最小对话请求判定连通性（对无 /models 的端点）。
+func (b *Binding) testLLMViaChatCompletion(start time.Time, base, model, key string) (TestResult, error) {
+	payload, marshalErr := json.Marshal(chatProbeRequest{
+		Model:     model,
+		Messages:  []chatProbeMessage{{Role: "user", Content: "ping"}},
+		MaxTokens: 1,
+		Stream:    false,
+	})
+	if marshalErr != nil {
+		return TestResult{}, apperr.Wrap(marshalErr, apperr.CodeInternal, "构造探测请求失败")
+	}
+
+	second := b.llmProbe(http.MethodPost, base+"/chat/completions", key, payload)
+	if second.err != nil {
+		return TestResult{}, second.err
+	}
+	latency := time.Since(start).Milliseconds()
+	switch {
+	case second.statusCode >= 200 && second.statusCode < 300:
+		return TestResult{OK: true, LatencyMS: latency, Message: "连接成功（该端点不支持 /models）"}, nil
+	case second.statusCode == http.StatusUnauthorized || second.statusCode == http.StatusForbidden:
+		return TestResult{}, apperr.New(apperr.CodeLLMUnauthorized, "API Key 无效或已过期",
+			apperr.Hint("请打开设置重新填写 API Key"))
+	case second.statusCode == http.StatusTooManyRequests:
+		return TestResult{}, apperr.New(apperr.CodeLLMRateLimit, "LLM 供应商限流", apperr.Retry())
+	case second.statusCode == http.StatusNotFound:
+		return TestResult{}, apperr.New(apperr.CodeLLMUpstream, "该地址不是 OpenAI 兼容端点",
+			apperr.Hint("检查 Base URL 是否包含 /v1"))
+	default:
+		return TestResult{}, apperr.New(apperr.CodeLLMUpstream,
+			fmt.Sprintf("LLM 返回 HTTP %d", second.statusCode), apperr.Retry())
+	}
+}
+
+// llmProbeTimeout 是单次连通性探测的上限（§5.3：出站调用必须显式超时）。
+const llmProbeTimeout = 10 * time.Second
+
+// llmProbeResult 是一次探测请求的原始结果（status-only，不读 body）。
+type llmProbeResult struct {
+	statusCode int
+	err        error
+}
+
+// llmProbe 发送带 Authorization 的探测请求；网络/超时错误在此统一映射，
+// HTTP 状态码交由调用方判定（/models 与 /chat/completions 的语义不同）。
+func (b *Binding) llmProbe(method, url, key string, payload []byte) llmProbeResult {
+	ctx, cancel := context.WithTimeout(context.Background(), llmProbeTimeout)
+	defer cancel()
+
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
+	}
+	req, reqErr := http.NewRequestWithContext(ctx, method, url, body)
+	if reqErr != nil {
+		return llmProbeResult{err: apperr.Wrap(reqErr, apperr.CodeInputInvalid, "LLM 地址无效")}
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, httpErr := http.DefaultClient.Do(req)
+	if httpErr != nil {
+		if ctx.Err() != nil {
+			return llmProbeResult{err: apperr.New(apperr.CodeLLMTimeout, "LLM 连接超时", apperr.Retry())}
+		}
+		return llmProbeResult{err: apperr.New(apperr.CodeLLMUpstream, "LLM 不可达", apperr.Retry(),
+			apperr.Hint("检查网络或 LLM 地址"))}
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return llmProbeResult{statusCode: resp.StatusCode}
 }
 
 // RestartSidecar 供「重启引擎」按钮使用。
