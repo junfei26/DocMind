@@ -100,8 +100,30 @@ def test_stream_chat_happy_path(stub_server: tuple[str, type]) -> None:
         model="stub",
         messages=[{"role": "user", "content": "hi"}],
         timeout_seconds=5,
+        api_key="",
     )
     assert text == "第一段。第二段 [1]。"
+
+
+def test_stream_chat_omits_authorization_without_key(stub_server: tuple[str, type]) -> None:
+    """S-10：无 Key（ollama 语义）时不携带 Authorization 头。"""
+    base, handler = stub_server
+    seen_auth: list[str | None] = []
+    original = _StubHandler.do_POST
+
+    def spy(self):  # type: ignore[no-untyped-def]
+        seen_auth.append(self.headers.get("Authorization"))
+        original(self)
+
+    handler.do_POST = spy
+    handler.script.append((200, ["ok"], None))
+    _ = _collect(
+        base_url=base,
+        model="stub",
+        messages=[{"role": "user", "content": "hi"}],
+        timeout_seconds=5,
+    )
+    assert seen_auth == [None], f"无 Key 不得携带 Authorization 头，得到 {seen_auth}"
 
 
 def test_401_is_not_retried(stub_server: tuple[str, type]) -> None:
