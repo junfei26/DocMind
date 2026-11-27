@@ -1,4 +1,4 @@
-﻿# DocMind 后续任务清单（给 AI 的工作单）
+# DocMind 后续任务清单（给 AI 的工作单）
 
 > 用法：一次只领一个任务，先读 `AGENTS.md` 对应章节，改动前先跑
 > `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` 确认基线是绿的。
@@ -114,9 +114,11 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 
 ### P2-1 设置页与会话列表
 
+- **工作单**：[`docs/workorders/P2-1-settings-page.md`](workorders/P2-1-settings-page.md)（该单只做设置页；会话列表另开单）
 - **目标**：前端新增 `SettingsView.vue`（LLM 地址/模型/Key/温度、RAG 参数）与左侧会话列表。
-- **注意**：`GetSettings/SaveSettings` 的 DTO 字段名是 Go 结构体名，需要改成基础类型参数
-  或在 `api/binding.ts` 里做映射，避免把 Go 命名泄漏进 UI。
+- **注意**：原记录「`GetSettings/SaveSettings` 的 DTO 字段名是 Go 结构体名」已核实为**不成立**——`Settings`
+  带 json tag，Wails 生成的是 snake_case（`llm/rag/ui/privacy/has_api_key`），无需改 DTO；
+  但 UI 侧仍应在 `types/models.ts` 自定义 interface，避免 `config.*` 生成类泄漏进组件。
 
 ### P2-2 索引增量与取消
 
@@ -152,6 +154,7 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 | S-7 | `.gitattributes` 只加了二进制规则（PDF/Office/图片），脚本与文本的换行策略仍未统一 | 初始化时补 |
 | S-8 | ~~中文 PDF 无样本：CJK 文本提取（ToUnicode）未验证，核心场景有盲区~~ | 已补 `testdata/docs/采购合同-中文.pdf`（非嵌入 Identity-H CIDFontType2 + 非平凡 ToUnicode CMap，纯标准库生成，可用 `python testdata/make-fixtures.py` 重建）；`test_cn_pdf_extracts_chinese_via_tounicode` 覆盖 pdfplumber 路径、`test_cn_pdf_pypdf_fallback_also_decodes_chinese` 覆盖 pypdf 回退路径，两条都断言中文原文且不得出现 `(cid:`（2026-11-24） |
 | S-9 | ~~文本类当前"每个非空行一块"~~ | 已随 P1-2 结构优先切块关闭（相邻同标题块合并，§7.3） |
+| S-10 | provider=`ollama` 无需 Key，但 `llmConfig()` 以「有 Key」为启用条件 → 本地模型也走 M0 本地摘要 | `internal/binding/binding.go`；修复需同时改 `llmConfig` 判定、`TestLLM` 无 Key 分支与 UI 徽标语义（P2-1 之后另开单） |
 
 ---
 
