@@ -285,3 +285,37 @@ func TestTestLLMNonCompatibleEndpoint(t *testing.T) {
 		t.Fatalf("hint 应提示检查 /v1: %+v", err)
 	}
 }
+
+// TestTestLLMOllamaWithoutKey S-10：provider=ollama 无需 API Key，探测应直接进行。
+func TestTestLLMOllamaWithoutKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	b, deps := newTestBinding(t)
+	deps.Config.LLM.Provider = "ollama"
+	deps.Config.LLM.BaseURL = srv.URL + "/v1"
+	// 不设置任何 Key
+	result, err := b.TestLLM("ollama")
+	if err != nil || !result.OK {
+		t.Fatalf("ollama 无 Key 探测应成功: (%+v, %v)", result, err)
+	}
+}
+
+// TestTestLLMOpenAICompatibleWithoutKeyStillGuides openai_compatible 无 Key 仍引导设置页。
+func TestTestLLMOpenAICompatibleWithoutKeyStillGuides(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	b, deps := newTestBinding(t)
+	deps.Config.LLM.Provider = "openai_compatible"
+	deps.Config.LLM.BaseURL = srv.URL + "/v1"
+	_, err := b.TestLLM(testProvider)
+	if !apperr.Is(err, apperr.CodeLLMUnauthorized) {
+		t.Fatalf("openai_compatible 无 Key 应映射 E_LLM_UNAUTHORIZED，得到 %v", err)
+	}
+	// 关键：上游没被调用（探测前就拦截引导），避免拿真 Key 语义去打免费端点
+}

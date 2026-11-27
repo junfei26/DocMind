@@ -410,14 +410,14 @@ func (b *Binding) ragOptions() *model.RAGOptions {
 	}
 }
 
-// llmConfig 组装随请求传给 P2 的 LLM 参数；只有已配置密钥才启用
-// （未配置时 P2 走本地摘要回退，并在 done.m0 里标注）。
+// llmConfig 组装随请求传给 P2 的 LLM 参数；地址与模型配齐即启用（S-10）。
+//
+// Key 不作为启用条件：openai_compatible 无 Key 时由上游 401 → E_LLM_UNAUTHORIZED
+// 引导用户去设置页（§1.3-5），ollama 本就不需要 Key。llm 为 nil（未配置地址）时
+// P2 走本地摘要回退并在 done.m0 里标注。
 func (b *Binding) llmConfig() *model.LLMConfig {
-	if b.llmAPIKey() == "" {
-		return nil
-	}
 	cfg := b.deps.Config.LLM
-	if cfg.BaseURL == "" || cfg.Model == "" {
+	if strings.TrimSpace(cfg.BaseURL) == "" || strings.TrimSpace(cfg.Model) == "" {
 		return nil
 	}
 	return &model.LLMConfig{
@@ -529,15 +529,18 @@ func (b *Binding) TestLLM(provider string) (TestResult, error) {
 		return TestResult{}, apperr.New(apperr.CodeInputInvalid, "尚未配置 LLM 地址或模型",
 			apperr.Hint("请打开设置填写 LLM 地址与模型"))
 	}
-	key, keyErr := b.keys().GetKey(providerOrDefault(provider))
-	if errors.Is(keyErr, security.ErrKeyNotFound) || (keyErr == nil && strings.TrimSpace(key) == "") {
-		return TestResult{}, apperr.New(apperr.CodeLLMUnauthorized, "尚未配置 API Key",
-			apperr.Hint("请打开设置填写 API Key"))
-	}
-	if keyErr != nil {
+	provider = providerOrDefault(provider)
+	key, keyErr := b.keys().GetKey(provider)
+	if keyErr != nil && !errors.Is(keyErr, security.ErrKeyNotFound) {
 		// 凭据读取失败 ≠ 未配置：误导用户重填 Key 解决不了组策略问题（工作单 P2-1 §5-A）
 		return TestResult{}, apperr.New(apperr.CodeInternal, "读取凭据管理器失败",
 			apperr.Hint("凭据管理器可能被组策略禁用"))
+	}
+	key = strings.TrimSpace(key)
+	// S-10：ollama 无需 Key；openai_compatible 无 Key 仍引导去设置页（§1.3-5）
+	if key == "" && provider != "ollama" {
+		return TestResult{}, apperr.New(apperr.CodeLLMUnauthorized, "尚未配置 API Key",
+			apperr.Hint("请打开设置填写 API Key"))
 	}
 
 	start := time.Now()
@@ -637,7 +640,9 @@ func (b *Binding) llmProbe(method, url, key string, payload []byte) llmProbeResu
 	if reqErr != nil {
 		return llmProbeResult{err: apperr.Wrap(reqErr, apperr.CodeInputInvalid, "LLM 地址无效")}
 	}
-	req.Header.Set("Authorization", "Bearer "+key)
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
