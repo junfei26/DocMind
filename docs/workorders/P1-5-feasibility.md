@@ -8,7 +8,8 @@
 | 结论 | **按契约原样实现不可行**（约 375MB）；有两条可行路径，需你决策 |
 
 > 音频侧已按方案 C 做了 spike，实测 `base` + 领域词表 prompt：**CER 4.9%、RTF 0.08、三个关键词全中**，
-> 详见 [`P1-5-audio-spike.md`](P1-5-audio-spike.md)。
+> 详见 [`P1-5-audio-spike.md`](P1-5-audio-spike.md)；打包验证见
+> [`P1-5-packaging-spike.md`](P1-5-packaging-spike.md)（exe 可转写，应用净增量约 11MB）。
 
 ---
 
