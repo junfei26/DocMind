@@ -95,3 +95,35 @@ export interface Diagnostics {
   data_dir: string
   log_dir: string
 }
+
+// ---- 设置页（工作单 P2-1 §3.2：形状照抄，字段名即契约） --------------------
+
+export interface LLMSettings {
+  provider: string
+  base_url: string
+  model: string
+  temperature: number
+  max_tokens: number
+  timeout_seconds: number
+}
+
+export interface RAGSettings {
+  top_k: number
+  min_score: number
+  chunk_size: number
+  chunk_overlap: number
+  max_context_tokens: number
+  enable_rerank: boolean
+}
+
+export interface Settings {
+  llm: LLMSettings
+  rag: RAGSettings
+  has_api_key: boolean
+}
+
+export interface TestResult {
+  ok: boolean
+  latency_ms: number
+  message?: string
+}

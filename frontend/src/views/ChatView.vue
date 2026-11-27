@@ -34,7 +34,7 @@ function cancel(): void {
       <div v-if="chat.messages.length === 0" class="dm-empty">
         <h2 class="dm-empty__title">{{ t.emptyTitle }}</h2>
         <p class="dm-empty__hint">{{ t.emptyHint }}</p>
-        <p class="dm-empty__tip">先在左侧添加文件或文件夹，然后点「建立索引」</p>
+        <p class="dm-empty__tip">{{ t.emptyTip }}</p>
       </div>
 
       <article

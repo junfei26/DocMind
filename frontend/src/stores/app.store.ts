@@ -21,6 +21,8 @@ export const useAppStore = defineStore('app', () => {
   const summary = ref<JobDone | null>(null)
   const error = ref<AppError | null>(null)
   const busy = ref(false)
+  // 主视图切换：'chat' 保留输入内容（App.vue 用 v-show，工作单 §4.3-7）
+  const view = ref<'chat' | 'settings'>('chat')
 
   const ready = computed(() => status.value.state === 'ready')
   const progressPercent = computed(() => {
@@ -145,7 +147,18 @@ export const useAppStore = defineStore('app', () => {
     error.value = null
   }
 
+  function openSettings(): void {
+    view.value = 'settings'
+  }
+
+  function closeSettings(): void {
+    view.value = 'chat'
+  }
+
   return {
+    view,
+    openSettings,
+    closeSettings,
     info,
     status,
     roots,

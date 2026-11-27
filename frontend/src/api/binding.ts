@@ -5,6 +5,8 @@ import {
   CancelAsk,
   GetAppInfo,
   GetDiagnostics,
+  GetSettings,
+  HasAPIKey,
   ListRoots,
   OpenFile,
   PickFiles,
@@ -12,9 +14,12 @@ import {
   RemoveRoot,
   RestartSidecar,
   RevealInExplorer,
-  StartIndex
+  SaveSettings,
+  SetAPIKey,
+  StartIndex,
+  TestLLM
 } from '../../wailsjs/go/binding/Binding'
-import type { AppInfo, Diagnostics, Root } from '../types/models'
+import type { AppInfo, Diagnostics, Root, Settings, TestResult } from '../types/models'
 
 export const api = {
   getAppInfo(): Promise<AppInfo> {
@@ -69,5 +74,28 @@ export const api = {
 
   openFile(path: string): Promise<void> {
     return OpenFile(path) as Promise<void>
+  },
+
+  // ---- 设置页（工作单 P2-1 §3.1；生成器签名见 wailsjs/go/binding/Binding.d.ts） ----
+
+  getSettings(): Promise<Settings> {
+    return GetSettings() as Promise<Settings>
+  },
+
+  saveSettings(settings: Settings): Promise<void> {
+    return SaveSettings(settings as unknown as Parameters<typeof SaveSettings>[0])
+  },
+
+  // key 传空字符串 = 删除该 provider 的凭据（Go 侧语义，工作单 §4.3-4）
+  setApiKey(provider: string, key: string): Promise<void> {
+    return SetAPIKey(provider, key)
+  },
+
+  hasApiKey(provider: string): Promise<boolean> {
+    return HasAPIKey(provider) as Promise<boolean>
+  },
+
+  testLLM(provider: string): Promise<TestResult> {
+    return TestLLM(provider) as Promise<TestResult>
   }
 }
