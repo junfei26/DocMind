@@ -67,6 +67,7 @@ export const t = {
   apiKey: 'API Key',
   apiKeyConfigured: '已配置',
   apiKeyMissing: '未配置',
+  apiKeyNotNeeded: '本地模型无需 API Key',
   apiKeyPlaceholder: '粘贴 API Key（不会写入配置文件）',
   apiKeyKeepPlaceholder: '已保存，留空表示不修改',
   clearKey: '清除',

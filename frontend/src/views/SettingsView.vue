@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { t } from '../locales/zh-CN'
 import { useAppStore } from '../stores/app.store'
 import { useSettingsStore } from '../stores/settings.store'
@@ -11,6 +11,8 @@ const settings = useSettingsStore()
 const keyInput = ref('')
 // E_LLM_UNAUTHORIZED 时高亮 Key 输入框（工作单 §4.3-8）
 const keyHighlight = ref(false)
+// S-10：provider=ollama 本地模型无需 Key，Key 行整体替换为"无需"徽标
+const usesApiKey = computed(() => settings.llm.provider !== 'ollama')
 
 onMounted(() => {
   void settings.load()
@@ -38,7 +40,8 @@ watch(keyInput, () => {
 })
 
 async function save(): Promise<void> {
-  const ok = await settings.save(keyInput.value)
+  const keyToSave = usesApiKey.value ? keyInput.value : ''
+  const ok = await settings.save(keyToSave)
   if (ok) keyInput.value = ''
 }
 
@@ -116,7 +119,7 @@ function backToChat(): void {
           </p>
         </div>
 
-        <div class="dm-field">
+        <div v-if="usesApiKey" class="dm-field">
           <label class="dm-field__label" for="settings-key">{{ t.apiKey }}</label>
           <div class="dm-keyrow">
             <input
@@ -144,6 +147,10 @@ function backToChat(): void {
             </button>
           </div>
           <p class="dm-field__note">{{ t.settingsHint }}</p>
+        </div>
+        <div v-else class="dm-field">
+          <span class="dm-field__label">{{ t.apiKey }}</span>
+          <span class="dm-badge dm-badge--muted">{{ t.apiKeyNotNeeded }}</span>
         </div>
 
         <div class="dm-fieldrow">
