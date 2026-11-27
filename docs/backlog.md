@@ -104,9 +104,12 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 
 ### P1-5 音频转写与图片 OCR
 
-- **目标**：`faster-whisper`（无 torch）+ `rapidocr-onnxruntime`；音频引用定位到时间段。
+- **工作单**：[`docs/workorders/P1-5-audio-ocr.md`](workorders/P1-5-audio-ocr.md)（**方案 C**：whisper.cpp + Windows.Media.Ocr）
+- **选型依据**：faster-whisper + rapidocr 实测约 304MB、裁剪后仍 215MB，超 180MB 预算 2.1 倍；
+  方案 C 约 +12MB（音频 11 + OCR 1.1），见 [`P1-5-feasibility.md`](workorders/P1-5-feasibility.md)。
+- **目标**：音频用 `pywhispercpp` + `miniaudio`（无 PyAV/ffmpeg），图片用系统 OCR（无需模型）；音频引用定位到时间段。
 - **验收**：`testdata/sample.mp3`、`sample.png` 能被命中，citation 的 `locator` 是
-  `t00:00:12.400-00:00:18.000` / `page:1`。
+  `t00:00:12.400-00:00:18.000` / `page:1`；包体 ≤180MB；重依赖懒加载。
 
 ---
 
@@ -155,6 +158,7 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 | S-8 | ~~中文 PDF 无样本：CJK 文本提取（ToUnicode）未验证，核心场景有盲区~~ | 已补 `testdata/docs/采购合同-中文.pdf`（非嵌入 Identity-H CIDFontType2 + 非平凡 ToUnicode CMap，纯标准库生成，可用 `python testdata/make-fixtures.py` 重建）；`test_cn_pdf_extracts_chinese_via_tounicode` 覆盖 pdfplumber 路径、`test_cn_pdf_pypdf_fallback_also_decodes_chinese` 覆盖 pypdf 回退路径，两条都断言中文原文且不得出现 `(cid:`（2026-11-24） |
 | S-9 | ~~文本类当前"每个非空行一块"~~ | 已随 P1-2 结构优先切块关闭（相邻同标题块合并，§7.3） |
 | S-10 | ~~ollama 免 Key 走 M0~~ | 已修（2026-11-27）：llmConfig 以地址+模型为启用条件，TestLLM/llmProbe 对 ollama 免 Key，UI 徽标按 provider 切换 |
+| S-11 | 音频模型档位（tiny/base/small）只能靠 `DOCMIND_WHISPER_MODEL` 环境变量切换，未进设置页 | P1-5 完成后另开单：`ingest.audio_model` 进 config + SettingsView |
 
 ---
 
