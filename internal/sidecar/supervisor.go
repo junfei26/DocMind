@@ -190,15 +190,7 @@ func (s *Supervisor) Start(ctx context.Context) error {
 	}
 	token := id.Random(32)
 
-	args := append([]string{}, spec.args...)
-	args = append(args,
-		"--host", "127.0.0.1",
-		"--port", strconv.Itoa(port),
-		"--token", token,
-		"--data-dir", opts.DataDir,
-		"--parent-pid", strconv.Itoa(os.Getpid()),
-		"--log-level", opts.Level,
-	)
+	args := buildSidecarArgs(spec, port, token, opts)
 
 	// 禁止 shell 拼接：直接 exec 可执行文件（AGENTS.md §8.1-4）。
 	cmd := exec.Command(spec.name, args...)
@@ -512,6 +504,24 @@ type execSpec struct {
 	dir  string
 	env  []string
 	kind string
+}
+
+// buildSidecarArgs 构造引擎 argv（AGENTS.md §6.4）。
+//
+// token 必须用 `--token=<value>` 的单参数形式：token 是 base64url（字母表含 '-'），
+// 一旦以 '-' 开头，argparse 会把裸值当成选项并报 "expected one argument"，
+// 引擎启动即退出、应用报 E_SIDECAR_DOWN（2026-11-27 门禁抓到的真实偶发故障，
+// 概率约 1/64）。data-dir 同理防御以 '-' 开头的路径。
+func buildSidecarArgs(spec execSpec, port int, token string, opts Options) []string {
+	args := append([]string{}, spec.args...)
+	return append(args,
+		"--host", "127.0.0.1",
+		"--port", strconv.Itoa(port),
+		"--token="+token,
+		"--data-dir="+opts.DataDir,
+		"--parent-pid", strconv.Itoa(os.Getpid()),
+		"--log-level", opts.Level,
+	)
 }
 
 // resolveExecutable 解析引擎启动方式：
