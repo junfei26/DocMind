@@ -154,7 +154,7 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 | S-7 | `.gitattributes` 只加了二进制规则（PDF/Office/图片），脚本与文本的换行策略仍未统一 | 初始化时补 |
 | S-8 | ~~中文 PDF 无样本：CJK 文本提取（ToUnicode）未验证，核心场景有盲区~~ | 已补 `testdata/docs/采购合同-中文.pdf`（非嵌入 Identity-H CIDFontType2 + 非平凡 ToUnicode CMap，纯标准库生成，可用 `python testdata/make-fixtures.py` 重建）；`test_cn_pdf_extracts_chinese_via_tounicode` 覆盖 pdfplumber 路径、`test_cn_pdf_pypdf_fallback_also_decodes_chinese` 覆盖 pypdf 回退路径，两条都断言中文原文且不得出现 `(cid:`（2026-11-24） |
 | S-9 | ~~文本类当前"每个非空行一块"~~ | 已随 P1-2 结构优先切块关闭（相邻同标题块合并，§7.3） |
-| S-10 | provider=`ollama` 无需 Key，但 `llmConfig()` 以「有 Key」为启用条件 → 本地模型也走 M0 本地摘要 | `internal/binding/binding.go`；修复需同时改 `llmConfig` 判定、`TestLLM` 无 Key 分支与 UI 徽标语义（P2-1 之后另开单） |
+| S-10 | ~~ollama 免 Key 走 M0~~ | 已修（2026-11-27）：llmConfig 以地址+模型为启用条件，TestLLM/llmProbe 对 ollama 免 Key，UI 徽标按 provider 切换 |
 
 ---
 

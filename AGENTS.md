@@ -1,4 +1,4 @@
-﻿# AGENTS.md — DocMind 本地文档问答桌面应用 · 工程契约
+# AGENTS.md — DocMind 本地文档问答桌面应用 · 工程契约
 
 > **本文件是本仓库的唯一工程契约（Single Source of Truth）。**
 > 任何 AI 编码代理（Claude Code / Codex / Cursor / Copilot / Gemini CLI…）与人类开发者，在写第一行代码之前必须完整读完本文件，并在每次交付前逐条自查。
@@ -711,7 +711,7 @@ RestartSidecar() error
 ```yaml
 version: 1
 llm:
-  provider: openai_compatible   # openai_compatible | ollama
+  provider: openai_compatible   # openai_compatible（需要 Key）| ollama（本地，无需 Key，S-10）
   base_url: https://api.deepseek.com/v1
   model: deepseek-chat
   temperature: 0.2
