@@ -64,6 +64,13 @@ $sidecarPid = 0
 $logPath = ''
 
 if (Test-Path $exe) {
+    # 单实例锁：已有实例运行时，本进程会被拦下并弹「已在运行」后退出，
+    # 表现为「45s 内没握手」，很容易误判成引擎坏了（GUI 手测后忘关窗口最常见）。
+    $running = @(Get-Process DocMind -ErrorAction SilentlyContinue)
+    if ($running.Count -gt 0) {
+        throw "检测到已有 DocMind.exe 正在运行（PID: $($running.Id -join ', ')）。单实例锁会让冒烟进程直接退出，请先关闭应用再重试。"
+    }
+
     $smokeData = Join-Path $root '.cache\smoke-app'
     Remove-Item -Recurse -Force $smokeData -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path $smokeData | Out-Null
