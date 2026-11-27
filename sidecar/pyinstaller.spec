@@ -6,7 +6,7 @@
 - 不引入 torch / 模型权重（体积红线 ≤180MB，不含模型）。
 """
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_all, collect_dynamic_libs
 
 datas = []
 binaries = []
@@ -26,11 +26,8 @@ hiddenimports = [
     if not m.startswith(("pytest", "_pytest", "anyio.pytest_plugin"))
 ]
 
-# P1-1：pdfplumber 依赖的 pypdfium2 通过 ctypes 加载 pdfium.dll，需显式收集
-binaries += collect_dynamic_libs("pypdfium2")
 # P1-2：sqlite-vec 的 vec0.dll 与 onnxruntime 的推理后端
 binaries += collect_dynamic_libs("sqlite_vec", "onnxruntime")
-datas += collect_data_files("onnxruntime")
 hiddenimports += ["jinja2", "httpx", "onnxruntime", "tokenizers", "huggingface_hub"]
 
 a = Analysis(
@@ -53,6 +50,15 @@ a = Analysis(
         "ruff",
         "mypy",
         "mypy_extensions",
+        # ---- 包体瘦身（为 P1-5 腾预算，2026-11-27）----
+        # hf_xet：huggingface 的 xet 下载后端，缺失时自动回退普通 HTTP（实测有回退日志）
+        "hf_xet",
+        # pypdfium2：仅 pdfplumber.display（to_image 渲染）使用，主链路 extract_text
+        # 不导入（pdfplumber/__init__.py 无 display）→ 排除 -8MB
+        "pypdfium2",
+        "pypdfium2_raw",
+        # PIL 的 Tk 插件：tkinter 已排除，此插件必死
+        "PIL._imagingtk",
     ],
     noarchive=False,
     optimize=1,
