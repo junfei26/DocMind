@@ -86,8 +86,8 @@
 | PPT | `python-pptx` | 按 slide 提取文本框 + 备注 |
 | Markdown/文本/CSV | 标准库 + `chardet` 检测编码 | UTF-8 优先、BOM 处理 |
 | HTML | `beautifulsoup4` + `lxml` | 去脚本样式 |
-| 音频 | `faster-whisper`（CTranslate2，**无 torch**） | 转写带 `start/end` 秒 |
-| 图片 | `rapidocr-onnxruntime`（**无 torch**） | OCR 文本 + 置信度 |
+| 音频 | `whisper.cpp`（`pywhispercpp`，无 torch） | 模型首次下载到 `<data>/models/whisper`；**不用 faster-whisper**（ctranslate2 + PyAV 约 150MB，超预算，见 `docs/workorders/P1-5-feasibility.md`） |
+| 图片 | `Windows.Media.Ocr`（系统 OCR） | 依赖系统 OCR 语言包；缺失时报 `E_INGEST_PARSE_FAILED` 并提示安装，**不静默跳过**；**不用 rapidocr**（cv2 单文件 90MB，见可行性报告） |
 | 文件类型探测 | 扩展名白名单 + `python-magic`（可选，仅做二次校验） | 以扩展名为准，magic 不匹配只告警 |
 
 ### 2.3 检索与模型
@@ -110,6 +110,7 @@
 - Python **必须** 用 PyInstaller 打成 `docmind-sidecar.exe`（`onedir` 模式，非 `onefile`，冷启动 < 3s），随安装包分发；**用户机器不需要装 Python**。
 - 模型权重不打进安装包，首次使用时下载到数据目录（见 §11-B），并提供离线导入。
 - 依赖体积预算：安装包 ≤ 180MB（不含模型），超出必须在 PR 里说明取舍。
+  P1-5 后包体约 175MB（音频 +11MB、OCR +1.1MB），余量约 5MB；后续任何新增体积需先写 ADR 说明取舍。
 
 ---
 
@@ -478,7 +479,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 
 - 默认 `chunk_size=512 tokens`、`overlap=64`；**优先按结构切**（标题/页/sheet/slide/段落），结构块小于 128 tokens 再合并，避免语义截断。
 - `chunk_id = sha1(rel_path + "|" + locator + "|" + str(start) + "|" + str(end))`（稳定、可复现）。
-- `locator` 规范：PDF→`p12`（页码）；Word→`para:N`（N 为正文段落序号，从 1 起；python-docx 无法计算渲染页码，P1-1 登记取代原 `p12`）；Excel→`sheet:S1!r4:r30`（S 后为 sheet 序号，r 后为行号区间）；PPT→`slide:7`；纯文本类（txt/md/csv/html/json 等）→`line:N`（该 chunk 起始行号；P1-2 起相邻同标题小块先合并再按 512/64 切分，不再逐行成块，见 backlog S-9）；音频→`t00:01:23.400-00:01:58.100`；图片→`page:1`。
+- `locator` 规范：PDF→`p12`（页码）；Word→`para:N`（N 为正文段落序号，从 1 起；python-docx 无法计算渲染页码，P1-1 登记取代原 `p12`）；Excel→`sheet:S1!r4:r30`（S 后为 sheet 序号，r 后为行号区间）；PPT→`slide:7`；纯文本类（txt/md/csv/html/json 等）→`line:N`（该 chunk 起始行号；P1-2 起相邻同标题小块先合并再按 512/64 切分，不再逐行成块，见 backlog S-9）；音频→`tHH:MM:SS.mmm-tHH:MM:SS.mmm`（例 `t00:01:23.400-00:01:58.100`；起止均为该 segment 在音频中的绝对时间，毫秒三位，终点不得超过音频时长）；图片→`page:1`。
 - 每个 chunk 必须带 `title_path`（如 `合同 > 第三条 违约责任`）以便引用可读。
 
 ### 7.4 引用（Citation）契约
