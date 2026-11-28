@@ -12,7 +12,7 @@ datas = []
 binaries = []
 hiddenimports = []
 
-for pkg in ("uvicorn", "anyio", "docmind", "fastembed", "sqlite_vec"):
+for pkg in ("uvicorn", "anyio", "docmind", "fastembed", "sqlite_vec", "pywhispercpp", "miniaudio"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
     datas += pkg_datas
     binaries += pkg_binaries
@@ -28,7 +28,22 @@ hiddenimports = [
 
 # P1-2：sqlite-vec 的 vec0.dll 与 onnxruntime 的推理后端
 binaries += collect_dynamic_libs("sqlite_vec", "onnxruntime")
-hiddenimports += ["jinja2", "httpx", "onnxruntime", "tokenizers", "huggingface_hub"]
+# P1-5：whisper.cpp（delvewheel DLL 在 site-packages 根，onedir 布局下 add_dll_directory 成立）
+# 与 Windows.Media.Ocr 的 WinRT 投影（工作单 P1-5 §6.2；不要 exclude requests/urllib3）
+hiddenimports += [
+    "jinja2",
+    "httpx",
+    "onnxruntime",
+    "tokenizers",
+    "huggingface_hub",
+    "_miniaudio",
+    "_cffi_backend",
+    "winrt.windows.media.ocr",
+    "winrt.windows.graphics.imaging",
+    "winrt.windows.storage.streams",
+    "winrt.windows.globalization",
+    "winrt.windows.foundation",
+]
 
 a = Analysis(
     ["entry.py"],
