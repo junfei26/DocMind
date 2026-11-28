@@ -4,15 +4,20 @@ import {
   Ask,
   CancelAsk,
   CancelJob,
+  CreateSession,
+  DeleteSession,
   GetAppInfo,
   GetDiagnostics,
   GetSettings,
   HasAPIKey,
+  ListMessages,
   ListRoots,
+  ListSessions,
   OpenFile,
   PickFiles,
   PickFolder,
   RemoveRoot,
+  RenameSession,
   RestartSidecar,
   RevealInExplorer,
   SaveSettings,
@@ -20,7 +25,7 @@ import {
   StartIndex,
   TestLLM
 } from '../../wailsjs/go/binding/Binding'
-import type { AppInfo, Diagnostics, Root, Settings, TestResult } from '../types/models'
+import type { AppInfo, Diagnostics, Message, Root, Session, Settings, TestResult } from '../types/models'
 
 export const api = {
   getAppInfo(): Promise<AppInfo> {
@@ -57,8 +62,30 @@ export const api = {
     return StartIndex(rootIds) as Promise<string>
   },
 
-  ask(question: string, rootIds: string[], topK: number): Promise<string> {
-    return Ask(question, rootIds, topK) as Promise<string>
+  ask(question: string, rootIds: string[], topK: number, sessionId: string): Promise<string> {
+    return Ask(question, rootIds, topK, sessionId) as Promise<string>
+  },
+
+  // ---- 会话（P2-1b；生成器签名见 wailsjs/go/binding/Binding.d.ts） ----
+
+  createSession(): Promise<Session> {
+    return CreateSession() as Promise<Session>
+  },
+
+  listSessions(limit: number): Promise<Session[]> {
+    return ListSessions(limit) as Promise<Session[]>
+  },
+
+  renameSession(sessionId: string, title: string): Promise<void> {
+    return RenameSession(sessionId, title) as Promise<void>
+  },
+
+  deleteSession(sessionId: string): Promise<void> {
+    return DeleteSession(sessionId) as Promise<void>
+  },
+
+  listMessages(sessionId: string, limit: number): Promise<Message[]> {
+    return ListMessages(sessionId, limit) as Promise<Message[]>
   },
 
   cancelAsk(messageId: string): Promise<void> {

@@ -851,3 +851,115 @@ select.dm-field__input {
   color: var(--dm-warn);
   font-size: 13px;
 }
+
+/* ---- 会话列表（P2-1b；只用现有 --dm-* 变量） ---- */
+
+.dm-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dm-sessions__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dm-sessions__title {
+  color: var(--dm-text-dim);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.dm-sessions__new {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.dm-sessions__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.dm-sessions__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--dm-radius);
+  cursor: pointer;
+  color: var(--dm-text-dim);
+}
+
+.dm-sessions__item:hover {
+  background: var(--dm-bg-raise);
+  color: var(--dm-text);
+}
+
+.dm-sessions__item--active {
+  background: var(--dm-bg-raise);
+  color: var(--dm-text);
+  border-left: 2px solid var(--dm-accent);
+}
+
+.dm-sessions__item-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.dm-sessions__item-count {
+  color: var(--dm-text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.dm-sessions__item-actions {
+  display: none;
+  gap: 4px;
+}
+
+.dm-sessions__item:hover .dm-sessions__item-actions {
+  display: inline-flex;
+}
+
+.dm-sessions__action {
+  border: none;
+  background: none;
+  color: var(--dm-text-faint);
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 13px;
+}
+
+.dm-sessions__action:hover {
+  color: var(--dm-danger);
+}
+
+.dm-sessions__rename {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--dm-accent);
+  border-radius: var(--dm-radius);
+  background: var(--dm-bg-raise);
+  color: var(--dm-text);
+  font-size: 13px;
+}
+
+.dm-sessions__error {
+  margin: 0;
+  color: var(--dm-danger);
+  font-size: 12px;
+}

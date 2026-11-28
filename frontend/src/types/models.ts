@@ -129,3 +129,25 @@ export interface TestResult {
   latency_ms: number
   message?: string
 }
+
+// ---- 会话与消息持久化（P2-1b；字段名与 Go DTO 一致） ------------------------
+
+export interface Session {
+  id: string
+  title: string
+  created_at: string
+  updated_at: string
+  message_count: number
+}
+
+export interface Message {
+  id: string
+  session_id: string
+  role: 'user' | 'assistant'
+  content: string
+  citations: Citation[]
+  no_hit: boolean
+  finish_reason: 'stop' | 'cancelled' | 'error'
+  trace_id?: string
+  created_at: string
+}

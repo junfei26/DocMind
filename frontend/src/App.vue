@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import RootList from './components/RootList.vue'
 import StatusPill from './components/StatusPill.vue'
 import ChatView from './views/ChatView.vue'
@@ -7,9 +7,35 @@ import SettingsView from './views/SettingsView.vue'
 import { t } from './locales/zh-CN'
 import { useAppStore } from './stores/app.store'
 import { useChatStore } from './stores/chat.store'
+import { useSessionsStore } from './stores/sessions.store'
 
 const app = useAppStore()
 const chat = useChatStore()
+const sessions = useSessionsStore()
+
+// 内联重命名（Enter 提交、Esc 取消，工作单 §4.3）
+const renamingId = ref('')
+const renameDraft = ref('')
+
+function startRename(id: string, title: string): void {
+  renamingId.value = id
+  renameDraft.value = title
+}
+
+async function commitRename(id: string): Promise<void> {
+  const title = renameDraft.value.trim()
+  renamingId.value = ''
+  if (title) await sessions.rename(id, title)
+}
+
+function cancelRename(): void {
+  renamingId.value = ''
+}
+
+async function removeSession(id: string): Promise<void> {
+  if (!window.confirm(t.deleteSessionConfirm)) return
+  await sessions.remove(id)
+}
 
 const stageLabel = computed(() => {
   switch (app.progress?.stage) {
@@ -32,6 +58,7 @@ onMounted(async () => {
   app.bindEvents()
   chat.bindEvents()
   await app.bootstrap()
+  await sessions.load()
 })
 
 onUnmounted(() => {
@@ -48,6 +75,66 @@ onUnmounted(() => {
           <p class="dm-brand__name">{{ t.appTitle }}</p>
           <p class="dm-brand__sub">{{ t.sources }}</p>
         </div>
+      </div>
+
+      <div class="dm-sidebar__section dm-sessions">
+        <div class="dm-sessions__head">
+          <span class="dm-sessions__title">{{ t.sessions }}</span>
+          <button
+            type="button"
+            class="dm-btn dm-btn--ghost dm-sessions__new"
+            @click="sessions.create"
+          >
+            ＋ {{ t.newChat }}
+          </button>
+        </div>
+        <ul class="dm-sessions__list">
+          <li
+            v-for="s in sessions.sessions"
+            :key="s.id"
+            class="dm-sessions__item"
+            :class="{ 'dm-sessions__item--active': s.id === sessions.activeId }"
+            @click="sessions.setActive(s.id)"
+          >
+            <template v-if="renamingId === s.id">
+              <input
+                v-model="renameDraft"
+                class="dm-sessions__rename"
+                type="text"
+                @keydown.enter="commitRename(s.id)"
+                @keydown.esc="cancelRename"
+                @click.stop
+              />
+            </template>
+            <template v-else>
+              <span class="dm-sessions__item-title" :title="s.title || t.untitledSession">
+                {{ s.title || t.untitledSession }}
+              </span>
+              <span class="dm-sessions__item-count">{{ t.messageCount(s.message_count) }}</span>
+              <span class="dm-sessions__item-actions" @click.stop>
+                <button
+                  type="button"
+                  class="dm-sessions__action"
+                  :aria-label="t.rename"
+                  @click="startRename(s.id, s.title)"
+                >
+                  ✎
+                </button>
+                <button
+                  type="button"
+                  class="dm-sessions__action"
+                  :aria-label="t.delete"
+                  @click="removeSession(s.id)"
+                >
+                  ×
+                </button>
+              </span>
+            </template>
+          </li>
+        </ul>
+        <p v-if="sessions.error" class="dm-sessions__error">
+          {{ sessions.error.code }} · {{ sessions.error.message }}
+        </p>
       </div>
 
       <div class="dm-sidebar__section">
