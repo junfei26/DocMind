@@ -141,8 +141,9 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 
 ### P2-3 前端质量门禁
 
-- **目标**：接 eslint + vitest，补 `App.vue` 外的组件测试（CitationCard 定位/打开、Composer 回车发送）。
-- **验收**：`scripts/verify.ps1` 里 eslint / vitest 从 `[SKIP]` 变 `[OK]`。
+- **工作单**：[`docs/workorders/P2-3-frontend-quality-gate.md`](workorders/P2-3-frontend-quality-gate.md)
+- **目标**：接 eslint 9（flat config）+ vitest 3，补 `CitationCard` / `Composer` / 会话与聊天 store 的测试；`frontend/wailsjs` 生成物入库，解决新克隆 typecheck 失败。
+- **验收**：`scripts/verify.ps1` 里 eslint / vitest 从 `[SKIP]` 变 `[OK]`，汇总 17 通过 / 4 跳过；幽灵消息回归用例可失败可恢复。
 
 ### P2-4 Python 质量门禁
 
