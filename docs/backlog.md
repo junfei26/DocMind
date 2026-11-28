@@ -157,6 +157,7 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 - **工作单**：[`docs/workorders/P2-5-ci.md`](workorders/P2-5-ci.md)
 - **目标**：GitHub Actions（windows-latest）：`verify.ps1` 全流程 + `go test -race`（ubuntu job 开 CGO）+ 产物上传；CI 跳过图片 OCR（runner 语言包不可控）。
 - **验收**：push/PR 两个 job 全绿；artifact 含 `DocMind.exe` 与 sidecar；本地 `verify.ps1` 仍 18/3；race job 日志无 DATA RACE。
+- **状态**：workflow 与 smoke CI 模式已落地（2026-11-28；YAML 解析校验 + 本地 `DOCMIND_SMOKE_SKIP_IMAGE=1` 实跑 SMOKE OK、默认行为回归 verify 18/3）；顺带修复 smoke.ps1 潜伏 bug（`Test-Tool` 从未定义，sidecar exe 缺失时引擎回退分支必炸）。**另修复新克隆 `//go:embed all:frontend/dist` 缺目录导致 `go build/vet/test` 失败**（新增 `scripts/ensure-frontend-dist.ps1`，verify 与 go-race 前置；此前被本地历史 dist 掩盖），CI 缓存改为覆盖仓库 `.cache` 下 go/npm/uv/models 路径。**Actions 实跑证据待仓库添加远程并首次 push 后补**（本机无 remote/gh CLI）。
 
 ---
 
