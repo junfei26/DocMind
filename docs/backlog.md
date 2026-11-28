@@ -128,8 +128,9 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 
 ### P2-2 索引增量与取消
 
-- **目标**：`size + mtime` 快筛 + `sha256` 惰性校验；`POST /v1/jobs/{id}/cancel` 真正生效。
-- **验收**：同一目录二次索引耗时显著下降；取消后无残留线程、UI 回到可输入状态。
+- **工作单**：[`docs/workorders/P2-2-incremental-cancel.md`](workorders/P2-2-incremental-cancel.md)
+- **目标**：`size + mtime` 快筛 + `sha256` 惰性校验；删除文件软删；`POST /v1/jobs/{id}/cancel` 真正生效；同 root 并发拦截 `E_CONFLICT`。
+- **验收**：同一目录二次索引 `unchanged=全部`、不加载嵌入模型；取消后 5s 内停止、无残留线程、UI 回到可输入状态。
 
 ### P2-3 前端质量门禁
 
@@ -163,6 +164,7 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 | S-10 | ~~ollama 免 Key 走 M0~~ | 已修（2026-11-27）：llmConfig 以地址+模型为启用条件，TestLLM/llmProbe 对 ollama 免 Key，UI 徽标按 provider 切换 |
 | S-11 | 音频模型档位（tiny/base/small）进设置页 + 下载进度 UI | P2-1 后续单（当前 `DOCMIND_WHISPER_MODEL` 环境变量切换） |
 | S-12 | bigram 检索对自然问句覆盖不足（如「图片里写了什么」被守卫拦截） | 等向量检索/重排改进，见 P1-5 交付说明 |
+| S-13 | `POST /v1/index/compact` 未实现，软删的 chunk 会占空间 | P2-2 后续单 |
 
 ---
 
