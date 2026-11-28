@@ -37,8 +37,8 @@ func TestOpenDBMigrationsCreateAllTables(t *testing.T) {
 	if err := db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatalf("读取迁移版本: %v", err)
 	}
-	if version != 1 {
-		t.Fatalf("schema version = %d, want 1", version)
+	if version < 2 {
+		t.Fatalf("schema version = %d, want >= 2（0002 finish_reason）", version)
 	}
 }
 
@@ -67,8 +67,8 @@ func TestOpenDBIsIdempotent(t *testing.T) {
 	if err := db2.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 1 {
-		t.Fatalf("重复打开后 schema version = %d, want 1", version)
+	if version < 2 {
+		t.Fatalf("重复打开后 schema version = %d, want >= 2", version)
 	}
 	if got := len(NewRoots(db2).List()); got != 1 {
 		t.Fatalf("重启后 roots = %d, want 1（持久化）", got)
