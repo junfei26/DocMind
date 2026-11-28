@@ -325,6 +325,24 @@ try {
         Note-Skip 'P1-3 stub LLM 断言（缺少 scripts/llm-stub.py）'
     }
 
+    # ---- P2-2：二次索引增量断言（unchanged == 文件数、indexed == 0） ----
+    $reIndex = Post-Json -Uri "$base/v1/index" -Headers $headers -Body @{
+        roots = @(@{ id = 'smoke-root'; path = $docs; display_name = 'docs'; is_dir = $true })
+    }
+    $reJob = $reIndex.Content | ConvertFrom-Json
+    Assert-True ([bool]$reJob.job_id) 'P2-2：二次索引返回 job_id'
+    $reDone = Wait-Until -TimeoutSeconds 60 -Condition {
+        $st = Invoke-RestMethod -Uri "$base/v1/jobs/$($reJob.job_id)" -Headers $headers -TimeoutSec 10
+        $script:lastReJob = $st
+        $st.state -in @('done', 'failed', 'cancelled')
+    }
+    Assert-True $reDone 'P2-2：二次索引任务结束'
+    if ($script:lastReJob) {
+        Assert-True ($script:lastReJob.state -eq 'done') "P2-2：二次索引 done（实际 $($script:lastReJob.state)）"
+        Assert-True ($script:lastReJob.indexed -eq 0) "P2-2：二次索引 indexed=0（实际 $($script:lastReJob.indexed)）"
+        Assert-True ($script:lastReJob.unchanged -ge 8) "P2-2：unchanged 覆盖全部文件（实际 $($script:lastReJob.unchanged)）"
+    }
+
     # ---- P1-5：媒体语料断言（模型/语言包缺失时 SKIP 并说明，不静默通过） ----
     $caps = Invoke-RestMethod -Uri "$base/v1/capabilities" -Headers $headers -TimeoutSec 10
     $audioReady = ($caps.audio_model_state -eq 'ready') -or ($caps.audio_model_state -eq 'loading')
