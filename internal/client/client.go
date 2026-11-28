@@ -135,7 +135,8 @@ func (c *Client) StartIndex(ctx context.Context, traceID string, roots []model.R
 		"trace_id": traceID,
 		"roots":    roots,
 	}
-	if opts.ChunkSize > 0 || opts.ChunkOverlap > 0 {
+	if opts.ChunkSize > 0 || opts.ChunkOverlap > 0 ||
+		opts.MaxFileMB > 0 || opts.AudioMaxMinutes > 0 {
 		payload["options"] = opts
 	}
 	resp, err := c.do(ctx, http.MethodPost, "/v1/index", payload, traceID)

@@ -203,9 +203,12 @@ func (b *Binding) StartIndex(rootIDs []string) (string, error) {
 	trace := id.New()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	rag := b.deps.Config.RAG
+	ingest := b.deps.Config.Ingest
 	jobID, err := cli.StartIndex(ctx, trace, roots, model.IndexOptions{
-		ChunkSize:    rag.ChunkSize,
-		ChunkOverlap: rag.ChunkOverlap,
+		ChunkSize:       rag.ChunkSize,
+		ChunkOverlap:    rag.ChunkOverlap,
+		MaxFileMB:       ingest.MaxFileMB,
+		AudioMaxMinutes: ingest.AudioMaxMinutes,
 	})
 	cancel()
 	if err != nil {

@@ -98,7 +98,7 @@ func TestStartIndexSendsChunkOptions(t *testing.T) {
 		context.Background(),
 		"t-3",
 		[]model.Root{{ID: "r1", Path: `C:\docs`, DisplayName: "docs", IsDir: true, CreatedAt: "2026-01-01T00:00:00.000Z"}},
-		model.IndexOptions{ChunkSize: 256, ChunkOverlap: 32},
+		model.IndexOptions{ChunkSize: 256, ChunkOverlap: 32, MaxFileMB: 200, AudioMaxMinutes: 30},
 	)
 	if err != nil {
 		t.Fatalf("StartIndex 失败: %v", err)
@@ -106,7 +106,12 @@ func TestStartIndexSendsChunkOptions(t *testing.T) {
 	if jobID != "job-1" {
 		t.Fatalf("jobID = %q", jobID)
 	}
-	for _, want := range []string{`"chunk_size":256`, `"chunk_overlap":32`} {
+	for _, want := range []string{
+		`"chunk_size":256`,
+		`"chunk_overlap":32`,
+		`"max_file_mb":200`,
+		`"audio_max_minutes":30`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("请求体缺少 %s：%s", want, body)
 		}

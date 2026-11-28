@@ -48,10 +48,12 @@ type RAGOptions struct {
 	MaxContextTokens int     `json:"max_context_tokens"`
 }
 
-// IndexOptions 是索引任务的切块参数（来自 config.yaml 的 rag 段）。
+// IndexOptions 是索引任务的切块与解析限制（来自 config.yaml 的 rag / ingest 段）。
 type IndexOptions struct {
-	ChunkSize    int `json:"chunk_size"`
-	ChunkOverlap int `json:"chunk_overlap"`
+	ChunkSize       int `json:"chunk_size"`
+	ChunkOverlap    int `json:"chunk_overlap"`
+	MaxFileMB       int `json:"max_file_mb"`
+	AudioMaxMinutes int `json:"audio_max_minutes"`
 }
 
 // LLMConfig 是随请求传给 P2 的 OpenAI 兼容端点参数（来自 config.yaml）。
