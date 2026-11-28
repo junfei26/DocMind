@@ -146,11 +146,11 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 - **验收**：`scripts/verify.ps1` 里 eslint / vitest 从 `[SKIP]` 变 `[OK]`，汇总 17 通过 / 4 跳过；幽灵消息回归用例可失败可恢复。
 - **完成记录**：eslint 9.39.5 + vitest 3.2.7（精确版本）落地，17 个用例全过；`wailsjs` 入库（28f3e9b）并在门禁加 `wailsjs up-to-date` 同步校验；新克隆（worktree）`npm install && npm run typecheck` 通过；幽灵消息回归用例经"禁用修复→失败→恢复"自检有效。
 
-### P2-4 Python 质量门禁
+### P2-4 Python 质量门禁 ✅（2026-11-28 完成）
 
 - **工作单**：[`docs/workorders/P2-4-python-quality-gate.md`](workorders/P2-4-python-quality-gate.md)
 - **目标**：`ruff check .` + `ruff format --check .` 同时进门禁；pytest 覆盖率 ≥ 60%（基线 80%）；依赖审计改用 `uv audit --no-dev`（替代不可用的 pip-audit）。
-- **验收**：`verify.ps1` 汇总 19 通过 / 3 跳过；格式 0 diff；覆盖率门槛可失败；`uv audit` 无已知漏洞。
+- **完成记录**：覆盖率 78.52%（76 passed / 5 skipped，`--cov-fail-under=60` 硬门槛，99% 反向验证非 0）；format 基线 10 文件纯格式化（AST 对比零差异）；`uv audit` 86 包无已知漏洞（漏洞命中经 requests==2.3.0 探针验证 exit 1）；`-SkipAudit` 离线路径 SKIP 而非 FAIL。汇总 **18 通过 / 3 跳过**（工作单预估 19 系笔误：ruff check+format 同一步、uv audit 替换 pip-audit SKIP，净 +1 步）。
 
 ### P2-5 CI
 
