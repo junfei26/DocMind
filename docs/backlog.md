@@ -120,7 +120,8 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 
 ### P2-1 设置页与会话列表
 
-- **工作单**：[`docs/workorders/P2-1-settings-page.md`](workorders/P2-1-settings-page.md)（该单只做设置页；会话列表另开单）
+- **工作单（设置页，已完成）**：[`docs/workorders/P2-1-settings-page.md`](workorders/P2-1-settings-page.md)
+- **工作单（会话列表）**：[`docs/workorders/P2-1b-session-list.md`](workorders/P2-1b-session-list.md)（含消息持久化与 `Ask(sessionID)`）
 - **目标**：前端新增 `SettingsView.vue`（LLM 地址/模型/Key/温度、RAG 参数）与左侧会话列表。
 - **注意**：原记录「`GetSettings/SaveSettings` 的 DTO 字段名是 Go 结构体名」已核实为**不成立**——`Settings`
   带 json tag，Wails 生成的是 snake_case（`llm/rag/ui/privacy/has_api_key`），无需改 DTO；
