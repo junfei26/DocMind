@@ -1,4 +1,4 @@
-# AGENTS.md — DocMind 本地文档问答桌面应用 · 工程契约
+﻿# AGENTS.md — DocMind 本地文档问答桌面应用 · 工程契约
 
 > **本文件是本仓库的唯一工程契约（Single Source of Truth）。**
 > 任何 AI 编码代理（Claude Code / Codex / Cursor / Copilot / Gemini CLI…）与人类开发者，在写第一行代码之前必须完整读完本文件，并在每次交付前逐条自查。
@@ -470,9 +470,10 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 ### 7.2 索引与增量
 
 - 索引主键：`(root_id, rel_path)`；`rel_path` 用 `/` 分隔并做 Unicode NFC 归一。
-- 变更检测：`size + mtime_ns` 快筛，变化则算 `sha256`（分块读，不整文件载入）决定是否重建。
-- 文件被删 → 标记其 chunks `deleted_at`（软删），不立即 VACUUM；`POST /v1/index/compact` 时清理。
-- 同一 root 同时只允许一个索引 job（`E_CONFLICT`）。
+- 变更检测（P2-2 起，快筛顺序固定）：`size + mtime_ns` 相同 → 直接判 `unchanged`（不读内容）；不同 → 分块读（≤1MB/次，禁整文件载入）算 `sha256`，与库中相同 → 只更新 `mtime_ns` 并判 `unchanged`；不同 → 重建。
+- 重建时写入 `sha256`（P2-2 起该列开始填充）；重复索引不得改变 `chunk_id`（`sha1(rel_path|locator|start|end)` 已稳定）。
+- 文件被删 → 标记其 chunks `deleted_at`（软删），不立即 VACUUM；`POST /v1/index/compact` 时清理（S-13）。**删除只软删，且必须"根目录成功扫描"才允许**：root 路径不存在/不可读（如移动硬盘拔掉）→ 记 reason 并跳过删除，禁止把整棵树标记删除。
+- 同一 root 同时只允许一个索引 job（`E_CONFLICT`）；任务结束（done/failed/cancelled）必须释放登记。
 - 扫描跳过：隐藏目录（`.` 开头）、`node_modules`、`__pycache__`、`$RECYCLE.BIN`、`System Volume Information`、以及 > 配置上限的文件；跳过项要计数并在 `job:done` 里返回理由汇总。
 
 ### 7.3 切块
@@ -686,7 +687,7 @@ RestartSidecar() error
 | --- | --- | --- |
 | `sidecar:status` | `{state:"starting\|ready\|degraded\|failed\|stopped", port, version, code?, message?}` | 状态机唯一来源 |
 | `job:progress` | `{job_id, stage:"scan\|parse\|chunk\|embed\|persist", done, total, file?}` | 节流 ≥ 100ms |
-| `job:done` | `{job_id, indexed, skipped, failed, reasons[]}` | |
+| `job:done` | `{job_id, indexed, unchanged, skipped, failed, cancelled, reasons[]}` | `unchanged`：内容未变跳过的文件数（P2-2）；`cancelled`：true=用户取消，已索引内容保留 |
 | `job:error` | `{job_id, error:{code,message,hint,trace_id}}` | |
 | `chat:delta` | `{message_id, seq, text}` | 顺序保证 `seq` 递增，前端按 seq 拼接 |
 | `chat:citations` | `{message_id, citations:[Citation]}` | 在 `chat:done` 之前发 |
