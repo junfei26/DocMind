@@ -1,4 +1,4 @@
-﻿# AGENTS.md — DocMind 本地文档问答桌面应用 · 工程契约
+# AGENTS.md — DocMind 本地文档问答桌面应用 · 工程契约
 
 > **本文件是本仓库的唯一工程契约（Single Source of Truth）。**
 > 任何 AI 编码代理（Claude Code / Codex / Cursor / Copilot / Gemini CLI…）与人类开发者，在写第一行代码之前必须完整读完本文件，并在每次交付前逐条自查。
@@ -131,7 +131,7 @@ searching/
 │   ├── sidecar/                 # 子进程监管：启动/握手/健康/重启/优雅退出/Job Object
 │   ├── client/                  # 调 P2 的 HTTP 客户端（注入 token、trace、超时、重试）
 │   ├── security/                # 路径授权校验、密钥读写（keyring）、脱敏
-│   ├── store/                   # app.db（会话、消息、根目录、设置）+ 迁移
+│   ├── store/                   # app.db（会话、消息、根目录、设置）+ 迁移（sessions.go 会话/消息 CRUD）
 │   ├── config/                  # config.yaml 读写与默认值
 │   ├── event/                   # 事件名常量 + 发送封装
 │   ├── apperr/                  # 错误类型、错误码、HTTP 映射
@@ -668,9 +668,13 @@ RemoveRoot(rootID string) error
 ListRoots() ([]Root, error)
 StartIndex(rootIDs []string) (jobID string, err error)
 CancelJob(jobID string) error
-Ask(question string, rootIDs []string, topK int) (messageID string, err error)  // 基础类型：Wails 依 Go 字段名生成 TS 类型
+Ask(question string, rootIDs []string, topK int, sessionID string) (messageID string, err error)  // 返回 assistant 消息 id，与 chat:* 事件 message_id 一致；前端负责先 CreateSession
+CreateSession() (Session, error)
+ListSessions(limit int) ([]Session, error)          // updated_at desc
+RenameSession(sessionID, title string) error
+DeleteSession(sessionID string) error                // 级联删消息；删除前取消该会话进行中的回答
+ListMessages(sessionID string, limit int) ([]Message, error)   // 最新 N 条，按时间升序返回
 CancelAsk(messageID string) error
-ListMessages(sessionID string, limit int) ([]Message, error)
 RevealInExplorer(relPath string) error   // 绝对路径亦可；内部校验必须落在已授权根内
 OpenFile(relPath string) error
 GetSettings() (Settings, error)          // 永不返回 Key
