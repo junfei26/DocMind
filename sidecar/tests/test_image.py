@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -15,10 +16,14 @@ DOCS = REPO / "testdata" / "docs"
 
 @pytest.fixture()
 def ocr_ready() -> None:
+    # CI（GitHub Windows runner）只有非中文 OCR 引擎：能"识别"但输出乱码，
+    # 与 smoke 同一开关整体跳过；本机默认仍跑真实中文 OCR 断言。
+    if os.environ.get("DOCMIND_SMOKE_SKIP_IMAGE") == "1":
+        pytest.skip("CI 跳过图片 OCR（runner 无中文 OCR 语言包）")
     from docmind.ingest.image import ocr_available
 
     if not ocr_available():
-        pytest.skip("系统未安装 OCR 语言包（Windows.Media.Ocr 不可用）")
+        pytest.skip("系统未安装 OCR 语言包（Windows.Media.OCR 不可用）")
 
 
 def test_png_lines_have_page_locator_and_contract_keywords(ocr_ready: None) -> None:
