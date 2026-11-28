@@ -187,6 +187,9 @@ searching/
 │   ├── audit.ps1                # govulncheck / uv audit（P2-4 起，替代 pip-audit）/ pnpm audit
 │   └── fetch-models.ps1         # 预下载模型（离线打包用）
 │
+├── .github/
+│   └── workflows/
+│       └── ci.yml              # P2-5：windows-verify（verify.ps1 全量 1–18）+ go-race（Linux -race）
 ├── docs/
 │   ├── openapi.yaml             # P1↔P2 接口契约（手写，受 check-openapi 校验）
 │   ├── events.md                # P1→UI 事件契约
@@ -619,6 +622,10 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 > - `esbuild` / WebView2 需要创建子进程管道：若在受限沙箱里跑，`vite build` 与 GUI 冒烟会失败，需在普通终端或完全权限下执行。
 > - P2-3 起 `frontend/wailsjs` 生成物入库：`wails build` 之后门禁额外执行 `frontend: wailsjs up-to-date`
 >   （`git diff --exit-code -- frontend/wailsjs`），绑定漂移即失败；禁止手改，重新生成后提交。
+> - `main.go` 用 `//go:embed all:frontend/dist`：**新鲜克隆**没有 `frontend/dist` 时单独 `go build` 会报
+>   `pattern all:frontend/dist: no matching files found`；`verify.ps1` 与 CI 的 `go-race` 会先调用
+>   `scripts/ensure-frontend-dist.ps1` 创建 gitignore 内的占位文件（`wails build` / `vite build` 会覆盖它）。
+>   本地因为历史产物一直存在，这个坑曾被掩盖，P2-5 实跑 CI 前发现。
 
 ### 9.3 `smoke.ps1` 必须断言的事
 
@@ -637,6 +644,16 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 - 索引 5GB 文件夹时内存 ≤ 1.5GB、UI 不卡（可取消）。
 - 拔掉移动硬盘后索引：报错可读、不崩溃、不重复弹窗。
 - 中文/英文/日文文件名与内容均正常。
+
+### 9.5 CI（P2-5 起，`.github/workflows/ci.yml`）
+
+- **触发**：push 到 `main`、PR、手动 dispatch；`concurrency` 按 ref 取消旧 run；权限仅 `contents: read`。
+- **windows-verify**（`windows-latest`，40 分钟上限）：完整执行 §9.2 第 1–18 步（即 `scripts/verify.ps1`），成功后上传 `DocMind.exe + sidecar onedir` 构件（保留 7 天）；预装 wails CLI v2.17.1（与 `go.mod` 一致）、uv 0.13.9、Python 3.11、Node 20；whisper `base` 模型与 `.cache` 下 go/npm/uv 缓存走 Actions cache（键含 `go.sum` / `frontend/package-lock.json` / `sidecar/uv.lock` / `fetch-models.ps1` 哈希）。
+- **go-race**（`ubuntu-latest`，15 分钟上限）：先跑 `scripts/ensure-frontend-dist.ps1`（`go:embed` 需要非空 dist），再 `CGO_ENABLED=1 go test ./... -race -count=1`。本机 `CGO_ENABLED=0` 跑不了 `-race`（ADR 0001），**CI 是唯一的 race 证据来源**；`internal/sidecar` 引擎集成测试在无 venv/python+fastapi 时自动 SKIP。
+- **能力边界（CI 绿 ≠ 全部覆盖，不得作为"已验证"依据）**：
+  - P1-5 **图片 OCR 不在 CI 覆盖**：runner 不保证中文 OCR 语言包，CI 设 `DOCMIND_SMOKE_SKIP_IMAGE=1`（smoke 用不含 `sample.png` 的临时语料建索引并跳过图片断言）；本机门禁仍完整覆盖。
+  - P1-5 **音频在 CI 覆盖**（预下载 whisper base；下载失败 smoke 自动 SKIP 音频断言）。
+  - LLM 全部走 `scripts/llm-stub.py`，CI 不需要任何密钥；`uv audit` 联网必跑（本地可 `-SkipAudit`）。
 
 ---
 
