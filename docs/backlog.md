@@ -102,7 +102,7 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
   `com.docmind.app`，account=provider）；`DOCMIND_LLM_KEY` 过渡路径已按 §8.2-10 删除；
   `TestLLM` 用 `GET {base_url}/models` 做连通性判定；`GetSettings.HasAPIKey` 补填。
 
-### P1-5 音频转写与图片 OCR
+### P1-5 音频转写与图片 OCR ✅（2026-11-28 完成，方案 C）
 
 - **工作单**：[`docs/workorders/P1-5-audio-ocr.md`](workorders/P1-5-audio-ocr.md)（**方案 C**：whisper.cpp + Windows.Media.Ocr）
 - **选型依据**：faster-whisper + rapidocr 实测约 304MB、裁剪后仍 215MB，超 180MB 预算 2.1 倍；
@@ -110,6 +110,9 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 - **目标**：音频用 `pywhispercpp` + `miniaudio`（无 PyAV/ffmpeg），图片用系统 OCR（无需模型）；音频引用定位到时间段。
 - **验收**：`testdata/sample.mp3`、`sample.png` 能被命中，citation 的 `locator` 是
   `t00:00:12.400-00:00:18.000` / `page:1`；包体 ≤180MB；重依赖懒加载。
+- **验收后修复（2026-11-28）**：whisper 模型下载后落平铺文件（避免离线每次启动重试 ~22s）；
+  `ingest.max_file_mb` / `ingest.audio_max_minutes` 经 `/v1/index.options` 真正生效；
+  取消检查接 `JobRegistry` 状态（P2-2 接入取消接口后自动生效）；样本生成器固定 zip 时间戳，产物可复现。
 
 ---
 
@@ -158,7 +161,8 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 | S-8 | ~~中文 PDF 无样本：CJK 文本提取（ToUnicode）未验证，核心场景有盲区~~ | 已补 `testdata/docs/采购合同-中文.pdf`（非嵌入 Identity-H CIDFontType2 + 非平凡 ToUnicode CMap，纯标准库生成，可用 `python testdata/make-fixtures.py` 重建）；`test_cn_pdf_extracts_chinese_via_tounicode` 覆盖 pdfplumber 路径、`test_cn_pdf_pypdf_fallback_also_decodes_chinese` 覆盖 pypdf 回退路径，两条都断言中文原文且不得出现 `(cid:`（2026-11-24） |
 | S-9 | ~~文本类当前"每个非空行一块"~~ | 已随 P1-2 结构优先切块关闭（相邻同标题块合并，§7.3） |
 | S-10 | ~~ollama 免 Key 走 M0~~ | 已修（2026-11-27）：llmConfig 以地址+模型为启用条件，TestLLM/llmProbe 对 ollama 免 Key，UI 徽标按 provider 切换 |
-| S-11 | 音频模型档位（tiny/base/small）只能靠 `DOCMIND_WHISPER_MODEL` 环境变量切换，未进设置页 | P1-5 完成后另开单：`ingest.audio_model` 进 config + SettingsView |
+| S-11 | 音频模型档位（tiny/base/small）进设置页 + 下载进度 UI | P2-1 后续单（当前 `DOCMIND_WHISPER_MODEL` 环境变量切换） |
+| S-12 | bigram 检索对自然问句覆盖不足（如「图片里写了什么」被守卫拦截） | 等向量检索/重排改进，见 P1-5 交付说明 |
 
 ---
 
