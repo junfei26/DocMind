@@ -141,7 +141,7 @@ searching/
 │   ├── package.json / pnpm-lock.yaml
 │   ├── vite.config.ts
 │   ├── index.html
-│   ├── wailsjs/                 # ⚠ Wails 生成物，禁止手改（加入 .gitignore 亦可）
+│   ├── wailsjs/                 # ⚠ Wails 生成物，入库但禁止手改（P2-3，见 §3.1）
 │   └── src/
 │       ├── main.ts / App.vue
 │       ├── api/                 # 绑定方法包装层（组件禁止直接调 window.go.*）
@@ -210,7 +210,9 @@ searching/
 | `<data>/logs/*.log` | P1 写 `app.log`；P2 写 `sidecar.log` | 禁止互写 |
 | `<data>/models/*` | P2（下载/校验） | P1 只读展示进度 |
 | 用户文件与文件夹 | **无人可写** | 只读（见 §7.1） |
-| `frontend/wailsjs/**`、`frontend/src/types/generated.ts`、`build/bin/**` | 生成器 | 禁止手改 |
+| `frontend/wailsjs/**`、`frontend/src/types/generated.ts`、`build/bin/**` | 生成器 | 禁止手改；`wailsjs` **入库提交**（P2-3） |
+
+> **wailsjs 入库（P2-3 起）**：修改 Go 绑定/DTO 后必须重新 `wails build`（或 `wails dev`）并**提交 `wailsjs` 变更**，否则门禁 `frontend: wailsjs up-to-date` 失败。`wails generate module` 是生成新项目模块，**不会**生成绑定，不要用它。禁止手改该目录，漂移一律以重新生成解决。
 
 ---
 
@@ -615,6 +617,8 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 > - `CGO_ENABLED=0` 下 `-race` 不可用，第 4 步改为 `go test ./... -count=1`（见 ADR 0001）。
 > - M0 前端包管理器用 **npm**（`frontend:install`/`build` 已写入 `wails.json`），第 5–8 步相应换成 `npm --prefix frontend ...`。
 > - `esbuild` / WebView2 需要创建子进程管道：若在受限沙箱里跑，`vite build` 与 GUI 冒烟会失败，需在普通终端或完全权限下执行。
+> - P2-3 起 `frontend/wailsjs` 生成物入库：`wails build` 之后门禁额外执行 `frontend: wailsjs up-to-date`
+>   （`git diff --exit-code -- frontend/wailsjs`），绑定漂移即失败；禁止手改，重新生成后提交。
 
 ### 9.3 `smoke.ps1` 必须断言的事
 
