@@ -154,7 +154,9 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 
 ### P2-5 CI
 
-- **目标**：GitHub Actions（windows-latest）：verify.ps1 + `go test -race`（单独 job 开 CGO）+ 产物上传。
+- **工作单**：[`docs/workorders/P2-5-ci.md`](workorders/P2-5-ci.md)
+- **目标**：GitHub Actions（windows-latest）：`verify.ps1` 全流程 + `go test -race`（ubuntu job 开 CGO）+ 产物上传；CI 跳过图片 OCR（runner 语言包不可控）。
+- **验收**：push/PR 两个 job 全绿；artifact 含 `DocMind.exe` 与 sidecar；本地 `verify.ps1` 仍 18/3；race job 日志无 DATA RACE。
 
 ---
 
