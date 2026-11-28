@@ -148,8 +148,9 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 
 ### P2-4 Python 质量门禁
 
-- **目标**：ruff + mypy strict + pytest 覆盖率 ≥ 60%。
-- **验收**：`verify.ps1` 对应步骤变 `[OK]`。
+- **工作单**：[`docs/workorders/P2-4-python-quality-gate.md`](workorders/P2-4-python-quality-gate.md)
+- **目标**：`ruff check .` + `ruff format --check .` 同时进门禁；pytest 覆盖率 ≥ 60%（基线 80%）；依赖审计改用 `uv audit --no-dev`（替代不可用的 pip-audit）。
+- **验收**：`verify.ps1` 汇总 19 通过 / 3 跳过；格式 0 diff；覆盖率门槛可失败；`uv audit` 无已知漏洞。
 
 ### P2-5 CI
 
