@@ -36,6 +36,8 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=8.3",
+    # P2-4：覆盖率度量与 60% 硬门槛（§9.2 第 12 步）
+    "pytest-cov>=6.0",
     "httpx>=0.27",
     "ruff>=0.7",
     "mypy>=1.13",
@@ -74,3 +76,14 @@ warn_unreachable = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# P2-4：默认命令就带覆盖率（自检清单；门禁仍显式传参双保险，见工作单 §0.2）
+addopts = "--cov=docmind --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["docmind"]
+branch = false
+
+[tool.coverage.report]
+fail_under = 60
+show_missing = true
+skip_covered = true
