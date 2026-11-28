@@ -14,6 +14,9 @@ node_modules/
 *.log
 
 # Python
+.coverage
+coverage.xml
+htmlcov/
 sidecar/**/__pycache__/
 sidecar/.venv/
 *.egg-info/
