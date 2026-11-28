@@ -17,11 +17,12 @@ import struct
 import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from ..chunking import build_chunks
-from ..errors import DocMindError
+from ..errors import E_CONFLICT, E_NOT_FOUND, DocMindError
 from ..ingest import dispatch
 from ..ingest import text as text_ingest
 from .migrate import apply_migrations, now_string
@@ -67,8 +68,11 @@ class Job:
     done: int = 0
     total: int = 0
     indexed: int = 0
+    unchanged: int = 0
     skipped: int = 0
     failed: int = 0
+    cancelled: bool = False
+    root_ids: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
     file: str = ""
     error: str = ""
@@ -81,8 +85,10 @@ class Job:
             "done": self.done,
             "total": self.total,
             "indexed": self.indexed,
+            "unchanged": self.unchanged,
             "skipped": self.skipped,
             "failed": self.failed,
+            "cancelled": self.cancelled,
             "reasons": self.reasons[-20:],
             "file": self.file,
             "error": self.error,
@@ -90,17 +96,72 @@ class Job:
 
 
 class JobRegistry:
-    """线程安全的任务表。"""
+    """线程安全的任务表；按 root 登记活跃任务（P2-2 §4）。"""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._jobs: dict[str, Job] = {}
+        self._active_roots: dict[str, str] = {}  # root_id → running job_id
 
-    def create(self, job_id: str) -> Job:
-        job = Job(job_id=job_id)
+    def create(self, job_id: str, root_ids: list[str] | None = None) -> Job:
+        job = Job(job_id=job_id, root_ids=list(root_ids or []))
         with self._lock:
             self._jobs[job_id] = job
         return job
+
+    def register_roots(self, job_id: str) -> None:
+        """登记 job 占用的 roots；任一 root 已有 running job → E_CONFLICT（§4）。"""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return
+            for rid in job.root_ids:
+                holder = self._active_roots.get(rid)
+                holder_job = self._jobs.get(holder) if holder else None
+                if (
+                    holder is not None
+                    and holder != job_id
+                    and holder_job is not None
+                    and holder_job.state == "running"
+                ):
+                    raise DocMindError(
+                        E_CONFLICT,
+                        "该目录正在索引，请等待或取消",
+                        hint="等待当前任务完成，或点「取消索引」",
+                    )
+            for rid in job.root_ids:
+                self._active_roots[rid] = job_id
+
+    def release(self, job_id: str) -> None:
+        """任务结束（done/failed/cancelled）释放 root 登记（§3.3）。"""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                return
+            for rid in [r for r, j in self._active_roots.items() if j == job_id]:
+                del self._active_roots[rid]
+
+    def cancel(self, job_id: str) -> str:
+        """取消任务：running → cancelled；已结束 → 幂等返回当前状态（§3.3）。"""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                raise DocMindError(E_NOT_FOUND, "任务不存在")
+            if job.state == "running":
+                job.state = "cancelled"
+                job.cancelled = True
+            return job.state
+
+    def is_cancelled(self, job_id: str) -> bool:
+        with self._lock:
+            job = self._jobs.get(job_id)
+            return job is not None and job.state == "cancelled"
+
+    def remove(self, job_id: str) -> None:
+        with self._lock:
+            self._jobs.pop(job_id, None)
+            for rid in [r for r, j in self._active_roots.items() if j == job_id]:
+                del self._active_roots[rid]
 
     def update(self, job_id: str, **fields: Any) -> None:
         with self._lock:
@@ -125,6 +186,20 @@ class JobRegistry:
 def doc_id_for(root_id: str, rel_path: str) -> str:
     # sha1 是 §7.3 chunk_id 契约的一部分（可复现、非加密用途），此处无安全语义。
     return hashlib.sha1(f"{root_id}|{rel_path}".encode()).hexdigest()  # noqa: S324
+
+
+def _sha256_file(path: Path) -> str:
+    """分块读（≤1MB/次）计算 sha256；禁止整文件载入（§8.3-18）。"""
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _record_walk_error(sink: list[OSError], exc: OSError) -> None:
+    """os.walk(onerror=...) 回调：记录不可读目录，供"遍历不完整则不软删"判断。"""
+    sink.append(exc)
 
 
 def pack_vector(vec: list[float]) -> bytes:
@@ -295,17 +370,24 @@ class IndexStore:
         max_file_mb: int = 500,
         audio_max_minutes: int = 120,
     ) -> None:
-        """扫描并建索引；切块与限制由 config.rag / config.ingest 经 /v1/index.options 传入。"""
+        """扫描并建索引；增量快筛（§7.2）+ sha256 校验 + 软删 + 取消（P2-2）。
+
+        切块与限制由 config.rag / config.ingest 经 /v1/index.options 传入。
+        """
         data_dir = self.root.parent  # <data>/index → <data>（媒体模型缓存定位用）
         jobs.update(job_id, stage="scan", file="")
-        candidates = self._collect(roots, jobs, job_id)
+        try:
+            candidates, walk_ok = self._collect(roots, jobs, job_id)
+        except Exception:
+            # 收集阶段失败也必须释放 root 登记，否则该目录永久 E_CONFLICT
+            jobs.release(job_id)
+            raise
         jobs.update(job_id, stage="parse", total=len(candidates), done=0)
         warned_no_encoder = False
 
         def cancelled() -> bool:
-            """任务被标记 cancelled 时通知解析器（P2-2 接入取消接口后自动生效）。"""
-            job = jobs.get(job_id)
-            return bool(job and job.get("state") == "cancelled")
+            """任务被标记 cancelled 时通知解析器（音频切片协作式取消）。"""
+            return jobs.is_cancelled(job_id)
 
         context = dispatch.IngestContext(
             data_dir=data_dir,
@@ -314,83 +396,203 @@ class IndexStore:
             max_file_mb=max_file_mb,
             audio_max_minutes=audio_max_minutes,
         )
-        for index, (root, abs_path) in enumerate(candidates, start=1):
-            rel = _rel(root.path, abs_path)
-            jobs.update(job_id, file=rel)
-            try:
-                blocks = dispatch.parse_blocks(abs_path, context)
-            except DocMindError as exc:
-                jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
-                jobs.add_reason(job_id, f"{rel}: {exc.message}")
-                jobs.update(job_id, done=index)
-                continue
-            except (OSError, ValueError) as exc:
-                jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
-                jobs.add_reason(job_id, f"{rel}: 解析失败 {type(exc).__name__}")
-                jobs.update(job_id, done=index)
-                continue
 
-            # chunk（§7.3 结构优先：<128 合并，>512 按 64 重叠切分）
-            jobs.update(job_id, stage="chunk")
-            chunks = build_chunks(blocks, chunk_size, chunk_overlap)
-            pairs = [
-                (block, dispatch.chunk_id_for(rel, block.locator, block.start_off, block.end_off))
-                for block in chunks
-                if not block.is_empty()
-            ]
+        completed = False
+        try:
+            for index, (root, abs_path) in enumerate(candidates, start=1):
+                rel = _rel(root.path, abs_path)
+                sha_value: str | None = None
+                jobs.update(job_id, file=rel)
 
-            # embed：向量缓存（同 chunk_id 不重算）；模型不可用降级为纯关键词
-            vectors: dict[str, bytes] = {}
-            if self.encoder is not None and self.vec_enabled and pairs:
-                jobs.update(job_id, stage="embed")
-                existing = self._vec_ids_exist([cid for _, cid in pairs])
-                missing = [(block, cid) for block, cid in pairs if cid not in existing]
-                if missing:
-                    vecs = self.encoder.embed([block.text for block, _ in missing])
-                    if vecs is None:
-                        if not warned_no_encoder:
-                            jobs.add_reason(
+                # 取消检查点：每处理完一个文件（§3.3）
+                if jobs.is_cancelled(job_id):
+                    break
+
+                # ---- 增量快筛（§7.2：size+mtime → sha256 → 重建）----
+                doc_id = doc_id_for(root.id, rel)
+                try:
+                    stat = abs_path.stat()
+                except OSError:
+                    stat = None
+                if stat is not None:
+                    row = self._get_file_row(doc_id)
+                    if row is not None and row["deleted_at"] is None:
+                        if row["size"] == stat.st_size and row["mtime_ns"] == stat.st_mtime_ns:
+                            jobs.update(
                                 job_id,
-                                "嵌入模型不可用（E_MODEL_NOT_READY），本次仅关键词索引",
+                                unchanged=_get_int(jobs, job_id, "unchanged") + 1,
+                                done=index,
                             )
-                            warned_no_encoder = True
-                    else:
-                        vectors = {
-                            cid: pack_vector(v) for (_, cid), v in zip(missing, vecs, strict=False)
-                        }
+                            continue
+                        sha_value = _sha256_file(abs_path)
+                        if sha_value == row["sha256"]:
+                            self._touch_file(doc_id, stat.st_mtime_ns, sha_value)
+                            jobs.update(
+                                job_id,
+                                unchanged=_get_int(jobs, job_id, "unchanged") + 1,
+                                done=index,
+                            )
+                            continue
 
-            try:
-                stat = abs_path.stat()
-            except OSError:
-                stat = None
-            doc_id = doc_id_for(root.id, rel)
-            try:
-                with self._lock:
-                    self._replace_document(
-                        doc_id=doc_id,
-                        root_id=root.id,
-                        rel_path=rel,
-                        abs_path=str(abs_path),
-                        ext=abs_path.suffix.lower(),
-                        size=stat.st_size if stat else 0,
-                        mtime_ns=stat.st_mtime_ns if stat else 0,
-                        blocks=chunks,
-                        vectors=vectors,
+                try:
+                    blocks = dispatch.parse_blocks(abs_path, context)
+                except DocMindError as exc:
+                    jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
+                    jobs.add_reason(job_id, f"{rel}: {exc.message}")
+                    jobs.update(job_id, done=index)
+                    continue
+                except (OSError, ValueError) as exc:
+                    jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
+                    jobs.add_reason(job_id, f"{rel}: 解析失败 {type(exc).__name__}")
+                    jobs.update(job_id, done=index)
+                    continue
+
+                # chunk（§7.3 结构优先：<128 合并，>512 按 64 重叠切分）
+                jobs.update(job_id, stage="chunk")
+                chunks = build_chunks(blocks, chunk_size, chunk_overlap)
+                pairs = [
+                    (
+                        block,
+                        dispatch.chunk_id_for(rel, block.locator, block.start_off, block.end_off),
                     )
-            except sqlite3.Error as exc:
-                jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
-                jobs.add_reason(job_id, f"{rel}: 写入索引失败 {type(exc).__name__}")
-                jobs.update(job_id, done=index)
+                    for block in chunks
+                    if not block.is_empty()
+                ]
+
+                # embed：向量缓存（同 chunk_id 不重算）；模型不可用降级为纯关键词
+                vectors: dict[str, bytes] = {}
+                if self.encoder is not None and self.vec_enabled and pairs:
+                    jobs.update(job_id, stage="embed")
+                    existing = self._vec_ids_exist([cid for _, cid in pairs])
+                    missing = [(block, cid) for block, cid in pairs if cid not in existing]
+                    if missing:
+                        vecs = self.encoder.embed([block.text for block, _ in missing])
+                        if vecs is None:
+                            if not warned_no_encoder:
+                                jobs.add_reason(
+                                    job_id,
+                                    "嵌入模型不可用（E_MODEL_NOT_READY），本次仅关键词索引",
+                                )
+                                warned_no_encoder = True
+                        else:
+                            vectors = {
+                                cid: pack_vector(v)
+                                for (_, cid), v in zip(missing, vecs, strict=False)
+                            }
+
+                # 取消检查点：嵌入批量之后（避免取消后仍写半批向量，§3.3）
+                if jobs.is_cancelled(job_id):
+                    break
+
+                sha_for_row = sha_value
+                if sha_for_row is None and stat is not None:
+                    sha_for_row = _sha256_file(abs_path)
+                doc_id = doc_id_for(root.id, rel)
+                try:
+                    with self._lock:
+                        self._replace_document(
+                            doc_id=doc_id,
+                            root_id=root.id,
+                            rel_path=rel,
+                            abs_path=str(abs_path),
+                            ext=abs_path.suffix.lower(),
+                            size=stat.st_size if stat else 0,
+                            mtime_ns=stat.st_mtime_ns if stat else 0,
+                            sha256=sha_for_row,
+                            blocks=chunks,
+                            vectors=vectors,
+                        )
+                except sqlite3.Error as exc:
+                    jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
+                    jobs.add_reason(job_id, f"{rel}: 写入索引失败 {type(exc).__name__}")
+                    jobs.update(job_id, done=index)
+                    continue
+
+                jobs.update(
+                    job_id,
+                    indexed=_get_int(jobs, job_id, "indexed") + 1,
+                    done=index,
+                    stage="persist",
+                )
+
+            # ---- 软删：仅"完整遍历成功"的 root（§3.2），遍历不完整/不存在绝不删 ----
+            for root in roots:
+                if not walk_ok.get(root.id, False):
+                    continue
+                base = Path(root.path)
+                seen = {
+                    _rel(root.path, abs_path)
+                    for r, abs_path in candidates
+                    if r.id == root.id
+                }
+                removed = self._soft_delete_missing(root.id, seen)
+                if removed:
+                    jobs.add_reason(
+                        job_id,
+                        f"软删 {removed} 个已消失文件（{root.display_name or base.name}）",
+                    )
+            completed = True
+        finally:
+            if jobs.is_cancelled(job_id):
+                # 取消：state 保持 cancelled，但 stage 收尾，Go 轮询据此再发最终 job:done
+                jobs.update(job_id, stage="done", file="")
+            elif completed:
+                jobs.update(job_id, stage="done", state="done", file="")
+            jobs.release(job_id)
+
+    def _get_file_row(self, doc_id: str) -> dict[str, Any] | None:
+        """读取 files 单行（增量快筛用）。"""
+        row = self._db.execute(
+            "SELECT size, mtime_ns, sha256, deleted_at FROM files WHERE doc_id = ?",
+            (doc_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        return {"size": row[0], "mtime_ns": row[1], "sha256": row[2], "deleted_at": row[3]}
+
+    def _touch_file(self, doc_id: str, mtime_ns: int, sha256: str) -> None:
+        """mtime 变了但内容没变：只更新 mtime_ns + sha256（§7.2）。"""
+        self._db.execute(
+            "UPDATE files SET mtime_ns = ?, sha256 = ? WHERE doc_id = ?",
+            (mtime_ns, sha256, doc_id),
+        )
+
+    def _soft_delete_missing(self, root_id: str, seen_rel_paths: set[str]) -> int:
+        """把该 root 下本次扫描未出现的文件软删（files/chunks.deleted_at + 清 fts/vec）。"""
+        rows = self._db.execute(
+            "SELECT doc_id, rel_path FROM files "
+            "WHERE root_id = ? AND deleted_at IS NULL",
+            (root_id,),
+        ).fetchall()
+        now = now_string()
+        removed = 0
+        for doc_id, rel_path in rows:
+            if rel_path in seen_rel_paths:
                 continue
-
-            jobs.update(
-                job_id,
-                indexed=_get_int(jobs, job_id, "indexed") + 1,
-                done=index,
-                stage="persist",
-            )
-
-        jobs.update(job_id, stage="done", state="done", file="")
+            self._db.execute("BEGIN")
+            try:
+                self._db.execute(
+                    "UPDATE files SET deleted_at = ? WHERE doc_id = ?", (now, doc_id)
+                )
+                chunk_ids = [
+                    row[0]
+                    for row in self._db.execute(
+                        "SELECT chunk_id FROM chunks WHERE doc_id = ? AND deleted_at IS NULL",
+                        (doc_id,),
+                    ).fetchall()
+                ]
+                for cid in chunk_ids:
+                    self._db.execute(
+                        "UPDATE chunks SET deleted_at = ? WHERE chunk_id = ?", (now, cid)
+                    )
+                    self._db.execute("DELETE FROM fts_chunks WHERE chunk_id = ?", (cid,))
+                self._delete_doc_vectors(chunk_ids)
+                self._db.execute("COMMIT")
+                removed += 1
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+        return removed
 
     def _replace_document(
         self,
@@ -403,6 +605,7 @@ class IndexStore:
         mtime_ns: int,
         blocks: list[Any],
         vectors: dict[str, bytes] | None = None,
+        sha256: str | None = None,
     ) -> None:
         """文件元数据 + 结构块 + FTS + 向量在一个事务内替换（可重复索引）。"""
         old_ids = [
@@ -415,8 +618,8 @@ class IndexStore:
         try:
             self._db.execute(
                 """INSERT INTO files
-                     (doc_id, root_id, rel_path, abs_path, ext, size, mtime_ns, indexed_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                     (doc_id, root_id, rel_path, abs_path, ext, size, mtime_ns, sha256, indexed_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT(doc_id) DO UPDATE SET
                      root_id = excluded.root_id,
                      rel_path = excluded.rel_path,
@@ -424,9 +627,10 @@ class IndexStore:
                      ext = excluded.ext,
                      size = excluded.size,
                      mtime_ns = excluded.mtime_ns,
+                     sha256 = excluded.sha256,
                      indexed_at = excluded.indexed_at,
                      deleted_at = NULL""",
-                (doc_id, root_id, rel_path, abs_path, ext, size, mtime_ns, now_string()),
+                (doc_id, root_id, rel_path, abs_path, ext, size, mtime_ns, sha256, now_string()),
             )
             for cid in old_ids:
                 self._db.execute("DELETE FROM fts_chunks WHERE chunk_id = ?", (cid,))
@@ -473,21 +677,42 @@ class IndexStore:
 
     def _collect(
         self, roots: Iterable[RootSpec], jobs: JobRegistry, job_id: str
-    ) -> list[tuple[RootSpec, Path]]:
+    ) -> tuple[list[tuple[RootSpec, Path]], dict[str, bool]]:
+        """收集候选文件；第二个返回值标记每个 root 是否"完整遍历"。
+
+        遍历不完整的 root（子目录不可读/被占用）**禁止软删**：否则会把仅因
+        权限/占用读不到的文件误判为已删除（P2-2 复查发现，§7.2 安全规则）。
+        """
         out: list[tuple[RootSpec, Path]] = []
+        walk_ok: dict[str, bool] = {}
         for root in roots:
             base = Path(root.path)
             if not base.exists():
                 jobs.add_reason(job_id, f"根目录不存在: {root.display_name or base.name}")
+                walk_ok[root.id] = False
                 continue
             if base.is_file():
                 self._check_file(root, base, jobs, job_id, out)
+                walk_ok[root.id] = True
                 continue
-            for dirpath, dirnames, filenames in os.walk(base):
+            errors: list[OSError] = []
+
+            for dirpath, dirnames, filenames in os.walk(
+                base, onerror=partial(_record_walk_error, errors)
+            ):
                 dirnames[:] = [d for d in dirnames if d not in SKIP_DIR_NAMES]
                 for name in filenames:
                     self._check_file(root, Path(dirpath) / name, jobs, job_id, out)
-        return out
+            if errors:
+                walk_ok[root.id] = False
+                jobs.add_reason(
+                    job_id,
+                    f"目录遍历不完整（{len(errors)} 处不可读），跳过删除检查: "
+                    f"{root.display_name or base.name}",
+                )
+            else:
+                walk_ok[root.id] = True
+        return out, walk_ok
 
     def _check_file(
         self,
@@ -530,7 +755,7 @@ class IndexStore:
         by_id = {
             cid: 1.0 - float(distance)
             for cid, distance in rows
-            if 1.0 - float(distance) >= min_similarity
+            if distance is not None and 1.0 - float(distance) >= min_similarity
         }
         if not by_id:
             return []
@@ -557,7 +782,8 @@ class IndexStore:
             "FROM fts_chunks "
             "JOIN chunks c ON c.chunk_id = fts_chunks.chunk_id "
             "JOIN files f ON f.doc_id = c.doc_id "
-            "WHERE fts_chunks MATCH ? AND f.deleted_at IS NULL"
+            "WHERE fts_chunks MATCH ? AND f.deleted_at IS NULL "
+            "AND c.deleted_at IS NULL"
         )  # noqa: S608 —— 拼接的只是占位符序列，值经参数绑定
         if root_ids:
             placeholders = ",".join("?" for _ in root_ids)
@@ -602,7 +828,8 @@ class IndexStore:
             "SELECT c.chunk_id, c.locator, c.title_path, c.text, "  # noqa: S608 —— 占位符序列拼接，值经参数绑定
             "f.root_id, f.rel_path, f.abs_path "
             "FROM chunks c JOIN files f ON f.doc_id = c.doc_id "
-            f"WHERE c.chunk_id IN ({placeholders}) AND f.deleted_at IS NULL"
+            f"WHERE c.chunk_id IN ({placeholders}) "
+            "AND f.deleted_at IS NULL AND c.deleted_at IS NULL"
         )
         if root_ids:
             ph = ",".join("?" for _ in root_ids)
