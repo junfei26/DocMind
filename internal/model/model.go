@@ -93,9 +93,11 @@ type Job struct {
 	Stage   string   `json:"stage"`
 	Done    int      `json:"done"`
 	Total   int      `json:"total"`
-	Indexed int      `json:"indexed"`
-	Skipped int      `json:"skipped"`
-	Failed  int      `json:"failed"`
+	Indexed   int      `json:"indexed"`
+	Unchanged int      `json:"unchanged"`
+	Skipped   int      `json:"skipped"`
+	Failed    int      `json:"failed"`
+	Cancelled bool     `json:"cancelled"`
 	Reasons []string `json:"reasons,omitempty"`
 	File    string   `json:"file,omitempty"`
 	Error   string   `json:"error,omitempty"`

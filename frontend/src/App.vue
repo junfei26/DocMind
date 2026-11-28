@@ -82,10 +82,23 @@ onUnmounted(() => {
         <p class="dm-progress__text">
           {{ stageLabel }} · {{ app.progress?.done ?? 0 }}/{{ app.progress?.total ?? 0 }}
         </p>
+        <button
+          type="button"
+          class="dm-btn dm-btn--ghost dm-progress__cancel"
+          @click="app.cancelIndex"
+        >
+          {{ t.cancelIndex }}
+        </button>
       </div>
+
+      <p v-else-if="app.summary?.cancelled" class="dm-summary">
+        {{ t.indexingCancelled(app.summary.indexed) }}
+        <span v-if="app.summary.skipped">{{ t.indexingSkipped(app.summary.skipped) }}</span>
+      </p>
 
       <p v-else-if="app.summary" class="dm-summary">
         {{ t.indexingDone(app.summary.indexed) }}
+        <span v-if="app.summary.unchanged">{{ t.indexingUnchanged(app.summary.unchanged) }}</span>
         <span v-if="app.summary.skipped">{{ t.indexingSkipped(app.summary.skipped) }}</span>
       </p>
 

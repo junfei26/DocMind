@@ -3,6 +3,7 @@ import {
   AddRoots,
   Ask,
   CancelAsk,
+  CancelJob,
   GetAppInfo,
   GetDiagnostics,
   GetSettings,
@@ -62,6 +63,10 @@ export const api = {
 
   cancelAsk(messageId: string): Promise<void> {
     return CancelAsk(messageId) as Promise<void>
+  },
+
+  cancelJob(jobId: string): Promise<void> {
+    return CancelJob(jobId) as Promise<void>
   },
 
   restartSidecar(): Promise<void> {

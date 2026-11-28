@@ -17,6 +17,7 @@ export const useAppStore = defineStore('app', () => {
   const status = ref<SidecarStatus>({ state: 'starting', port: 0, version: '' })
   const roots = ref<Root[]>([])
   const indexing = ref(false)
+  const activeJobId = ref<string | null>(null)
   const progress = ref<JobProgress | null>(null)
   const summary = ref<JobDone | null>(null)
   const error = ref<AppError | null>(null)
@@ -87,12 +88,23 @@ export const useAppStore = defineStore('app', () => {
   async function startIndex(): Promise<void> {
     if (!ready.value || indexing.value) return
     indexing.value = true
+    activeJobId.value = null
     summary.value = null
     progress.value = null
     try {
-      await api.startIndex([])
+      activeJobId.value = await api.startIndex([])
     } catch (e) {
       indexing.value = false
+      error.value = toAppError(e)
+    }
+  }
+
+  async function cancelIndex(): Promise<void> {
+    const jobId = activeJobId.value
+    if (!jobId || !indexing.value) return
+    try {
+      await api.cancelJob(jobId)
+    } catch (e) {
       error.value = toAppError(e)
     }
   }
@@ -118,6 +130,7 @@ export const useAppStore = defineStore('app', () => {
 
     on<JobDone>(EVENT.jobDone, (d) => {
       indexing.value = false
+      activeJobId.value = null
       progress.value = null
       summary.value = d
       void refreshRoots()
@@ -125,6 +138,7 @@ export const useAppStore = defineStore('app', () => {
 
     on<{ job_id: string; error: AppError }>(EVENT.jobError, (payload) => {
       indexing.value = false
+      activeJobId.value = null
       progress.value = null
       error.value = payload.error ?? toAppError(payload)
     })
@@ -175,6 +189,7 @@ export const useAppStore = defineStore('app', () => {
     addFiles,
     removeRoot,
     startIndex,
+    cancelIndex,
     restartEngine,
     bindEvents,
     unbindEvents,

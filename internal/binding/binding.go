@@ -260,20 +260,29 @@ func (b *Binding) pollJob(jobID, trace string, roots []model.Root) {
 			"file":   job.File,
 		})
 
+		// 取消是协作式的：sidecar 先置 state=cancelled，扫描线程退出后才把 stage
+		// 收尾为 done。等 stage 收尾再发最终事件，避免 indexed 少算最后一个文件。
+		if job.State == "cancelled" && job.Stage != "done" {
+			continue
+		}
+
 		switch job.State {
-		case "done":
+		case "done", "cancelled":
+			// P2-2：cancelled 也是正常收尾（已索引内容保留），不再是错误
 			for _, r := range roots {
 				_ = b.deps.Roots.SetIndexed(r.ID, job.Indexed)
 			}
 			b.emit(event.JobDone, map[string]any{
-				"job_id":  job.ID,
-				"indexed": job.Indexed,
-				"skipped": job.Skipped,
-				"failed":  job.Failed,
-				"reasons": job.Reasons,
+				"job_id":    job.ID,
+				"indexed":   job.Indexed,
+				"unchanged": job.Unchanged,
+				"skipped":   job.Skipped,
+				"failed":    job.Failed,
+				"cancelled": job.Cancelled,
+				"reasons":   job.Reasons,
 			})
 			return
-		case "failed", "cancelled":
+		case "failed":
 			b.emit(event.JobError, map[string]any{
 				"job_id": job.ID,
 				"error":  apperr.New(apperr.CodeIngestParseFailed, job.Error),
@@ -660,6 +669,21 @@ func (b *Binding) llmProbe(method, url, key string, payload []byte) llmProbeResu
 	}
 	defer func() { _ = resp.Body.Close() }()
 	return llmProbeResult{statusCode: resp.StatusCode}
+}
+
+// CancelJob 取消进行中的索引任务（P2-2；§11-A 签名）。
+// 已结束的任务幂等成功；未知任务透传 E_NOT_FOUND。
+func (b *Binding) CancelJob(jobID string) error {
+	cli := b.deps.Sup.Client()
+	if cli == nil {
+		return apperr.New(apperr.CodeSidecarDown, "引擎未就绪", apperr.Retry())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := cli.CancelJob(ctx, id.New(), jobID); err != nil {
+		return apperr.From(err)
+	}
+	return nil
 }
 
 // RestartSidecar 供「重启引擎」按钮使用。

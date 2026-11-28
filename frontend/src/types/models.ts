@@ -61,8 +61,10 @@ export interface JobProgress {
 export interface JobDone {
   job_id: string
   indexed: number
+  unchanged: number
   skipped: number
   failed: number
+  cancelled: boolean
   reasons?: string[]
 }
 

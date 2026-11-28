@@ -229,6 +229,25 @@ func (c *Client) Query(ctx context.Context, traceID string, req model.QueryReque
 	return nil
 }
 
+// CancelJob 请求取消索引任务（P2-2）。
+// running → 置 cancelled；未知 job → E_NOT_FOUND；已结束 → 幂等 200。
+func (c *Client) CancelJob(ctx context.Context, traceID, jobID string) (string, error) {
+	resp, err := c.do(ctx, http.MethodPost, "/v1/jobs/"+jobID+"/cancel",
+		map[string]any{"trace_id": traceID}, traceID)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	out, err := decode[struct {
+		JobID string `json:"job_id"`
+		State string `json:"state"`
+	}](resp.Body)
+	if err != nil {
+		return "", err
+	}
+	return out.State, nil
+}
+
 // Shutdown 请求引擎优雅退出。
 func (c *Client) Shutdown(ctx context.Context, traceID string) error {
 	resp, err := c.do(ctx, http.MethodPost, "/v1/admin/shutdown", map[string]string{"trace_id": traceID}, traceID)

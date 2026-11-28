@@ -82,6 +82,29 @@ func TestQueryOmitsLLMKeyWhenEmpty(t *testing.T) {
 	}
 }
 
+// 取消接口必须打到 POST /v1/jobs/{id}/cancel 并返回当前 state（P2-2）。
+func TestCancelJobPostsToCancelEndpoint(t *testing.T) {
+	var gotMethod, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath = r.Method, r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"job_id":"job-9","state":"cancelled"}`))
+	}))
+	defer srv.Close()
+
+	c := client.New(srv.URL, "sidecar-token", slog.Default())
+	state, err := c.CancelJob(context.Background(), "t-cancel", "job-9")
+	if err != nil {
+		t.Fatalf("CancelJob 失败: %v", err)
+	}
+	if state != "cancelled" {
+		t.Fatalf("state = %q，期望 cancelled", state)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/v1/jobs/job-9/cancel" {
+		t.Fatalf("请求 = %s %s，期望 POST /v1/jobs/job-9/cancel", gotMethod, gotPath)
+	}
+}
+
 // 切块参数来自 config.rag，必须随 /v1/index 下发。
 func TestStartIndexSendsChunkOptions(t *testing.T) {
 	var body string
