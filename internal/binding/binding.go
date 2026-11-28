@@ -38,6 +38,7 @@ type Deps struct {
 	ConfigPath string
 	Config     *config.Config
 	Roots      *store.Roots
+	Sessions   *store.Sessions
 	Sup        *sidecar.Supervisor
 	Emit       event.Emitter
 	Logger     *slog.Logger
@@ -45,17 +46,31 @@ type Deps struct {
 	Keys security.Keyring
 }
 
+// askHandle 记录一次进行中的回答：取消函数 + 所属会话（删除会话时取消用）。
+type askHandle struct {
+	cancel    context.CancelFunc
+	sessionID string
+}
+
 // Binding 是前端可调用的方法集合。
 type Binding struct {
 	mu   sync.Mutex
 	ctx  context.Context
 	deps Deps
-	asks map[string]context.CancelFunc
+	asks map[string]*askHandle
 }
 
 // New 构造绑定。
 func New(d Deps) *Binding {
-	return &Binding{deps: d, asks: map[string]context.CancelFunc{}}
+	return &Binding{deps: d, asks: map[string]*askHandle{}}
+}
+
+// sessions 返回会话仓储（nil 时不可用，Ask 会报错引导）。
+func (b *Binding) sessions() *store.Sessions {
+	if b.deps.Sessions == nil {
+		return nil
+	}
+	return b.deps.Sessions
 }
 
 // SetContext 由 app 在 OnStartup 时注入 Wails 上下文。
@@ -77,7 +92,90 @@ func (b *Binding) emit(name string, payload any) {
 	}
 }
 
-// AppInfo 是启动信息。
+// CreateSession 新建空会话（P2-1b；§11-A）。
+func (b *Binding) CreateSession() (model.Session, error) {
+	sess := b.sessions()
+	if sess == nil {
+		return model.Session{}, apperr.New(apperr.CodeInternal, "会话存储不可用")
+	}
+	session, err := sess.CreateSession()
+	if err != nil {
+		return model.Session{}, apperr.From(err)
+	}
+	return session, nil
+}
+
+// ListSessions 返回会话列表（updated_at desc，§11-A）。
+func (b *Binding) ListSessions(limit int) ([]model.Session, error) {
+	sess := b.sessions()
+	if sess == nil {
+		return []model.Session{}, apperr.New(apperr.CodeInternal, "会话存储不可用")
+	}
+	list, err := sess.ListSessions(limit)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	return list, nil
+}
+
+// RenameSession 重命名会话（空 → E_INPUT_INVALID；超长截断，工作单 §3.2-6）。
+func (b *Binding) RenameSession(sessionID, title string) error {
+	sess := b.sessions()
+	if sess == nil {
+		return apperr.New(apperr.CodeInternal, "会话存储不可用")
+	}
+	if err := sess.RenameSession(sessionID, title); err != nil {
+		if errors.Is(err, store.ErrSessionNotFound) {
+			return apperr.New(apperr.CodeNotFound, "会话不存在")
+		}
+		if errors.Is(err, store.ErrEmptyTitle) {
+			return apperr.New(apperr.CodeInputInvalid, "标题不能为空")
+		}
+		return apperr.From(err)
+	}
+	return nil
+}
+
+// DeleteSession 删除会话（级联删消息；先取消该会话进行中的回答，工作单 §3.2-4）。
+func (b *Binding) DeleteSession(sessionID string) error {
+	b.mu.Lock()
+	for _, handle := range b.asks {
+		if handle.sessionID == sessionID {
+			handle.cancel()
+		}
+	}
+	b.mu.Unlock()
+
+	sess := b.sessions()
+	if sess == nil {
+		return apperr.New(apperr.CodeInternal, "会话存储不可用")
+	}
+	if err := sess.DeleteSession(sessionID); err != nil {
+		if errors.Is(err, store.ErrSessionNotFound) {
+			return apperr.New(apperr.CodeNotFound, "会话不存在")
+		}
+		return apperr.From(err)
+	}
+	return nil
+}
+
+// ListMessages 返回某会话最近 N 条消息（升序；§11-A）。
+func (b *Binding) ListMessages(sessionID string, limit int) ([]model.Message, error) {
+	sess := b.sessions()
+	if sess == nil {
+		return []model.Message{}, apperr.New(apperr.CodeInternal, "会话存储不可用")
+	}
+	list, err := sess.ListMessages(sessionID, limit)
+	if err != nil {
+		if errors.Is(err, store.ErrSessionNotFound) {
+			return []model.Message{}, apperr.New(apperr.CodeNotFound, "会话不存在")
+		}
+		return nil, apperr.From(err)
+	}
+	return list, nil
+}
+
+// AppInfo 是启动信息.
 type AppInfo struct {
 	Version        string         `json:"version"`
 	DataDir        string         `json:"data_dir"`
@@ -294,7 +392,7 @@ func (b *Binding) pollJob(jobID, trace string, roots []model.Root) {
 
 // Ask 发起流式问答，立即返回 message_id；内容通过 chat:* 事件推送。
 // 参数用基础类型而非 struct：Wails 依据 Go 字段名生成 TS 类型，会破坏 snake_case 约定。
-func (b *Binding) Ask(question string, rootIDs []string, topK int) (string, error) {
+func (b *Binding) Ask(question string, rootIDs []string, topK int, sessionID string) (string, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
 		return "", apperr.New(apperr.CodeInputInvalid, "问题不能为空")
@@ -310,12 +408,39 @@ func (b *Binding) Ask(question string, rootIDs []string, topK int) (string, erro
 		}
 	}
 
-	msgID := id.New()
+	// 会话归属校验（P2-1b）：前端负责先 CreateSession
+	sess := b.sessions()
+	if sess == nil {
+		return "", apperr.New(apperr.CodeInternal, "会话存储不可用")
+	}
+	if _, serr := sess.GetSession(sessionID); serr != nil {
+		if errors.Is(serr, store.ErrSessionNotFound) {
+			return "", apperr.New(apperr.CodeNotFound, "会话不存在")
+		}
+		return "", apperr.From(serr)
+	}
+
+	// user 消息先落库（§3.2-3）；自动标题在 AppendMessage 内处理
 	trace := id.New()
+	if uerr := sess.AppendMessage(model.Message{
+		ID:        id.New(),
+		SessionID: sessionID,
+		Role:      "user",
+		Content:   question,
+		TraceID:   trace,
+	}); uerr != nil {
+		if errors.Is(uerr, store.ErrSessionNotFound) {
+			return "", apperr.New(apperr.CodeNotFound, "会话不存在")
+		}
+		return "", apperr.From(uerr)
+	}
+
+	// 返回值固定为 assistant 消息 id（工作单 §0.1）
+	msgID := id.New()
 	ctx, cancel := context.WithCancel(context.Background())
 
 	b.mu.Lock()
-	b.asks[msgID] = cancel
+	b.asks[msgID] = &askHandle{cancel: cancel, sessionID: sessionID}
 	b.mu.Unlock()
 
 	go func() {
@@ -327,6 +452,30 @@ func (b *Binding) Ask(question string, rootIDs []string, topK int) (string, erro
 		}()
 
 		seq := 0
+		noHitFlag := false
+		var full strings.Builder
+		var finalCitations []model.Citation
+		finish := ""
+		appendAssistant := func(reason string) {
+			if sess == nil {
+				return
+			}
+			aerr := sess.AppendMessage(model.Message{
+				ID:           msgID,
+				SessionID:    sessionID,
+				Role:         "assistant",
+				Content:      full.String(),
+				Citations:    finalCitations,
+				NoHit:        noHitFlag,
+				FinishReason: reason,
+				TraceID:      trace,
+			})
+			if aerr != nil && b.deps.Logger != nil {
+				// 会话可能在流式期间被删除：落库失败只记日志，不发错误事件
+				b.deps.Logger.Warn("assistant 消息落库失败",
+					"message_id", msgID, "err", aerr.Error())
+			}
+		}
 		err := cli.Query(ctx, trace, model.QueryRequest{
 			TraceID:  trace,
 			RootIDs:  rootIDs,
@@ -343,12 +492,16 @@ func (b *Binding) Ask(question string, rootIDs []string, topK int) (string, erro
 					"text":       ev.Text,
 				})
 				seq++
+				full.WriteString(ev.Text)
 			case "citations":
+				finalCitations = ev.Citations
 				b.emit(event.ChatCitations, map[string]any{
 					"message_id": msgID,
 					"citations":  ev.Citations,
 				})
 			case "done":
+				noHitFlag = ev.NoHit
+				finish = "stop"
 				b.emit(event.ChatDone, map[string]any{
 					"message_id":    msgID,
 					"finish_reason": ev.FinishReason,
@@ -356,7 +509,10 @@ func (b *Binding) Ask(question string, rootIDs []string, topK int) (string, erro
 					"m0":            ev.M0,
 				})
 			case "error":
-				// P2 流式失败（不重试，§5.4）：转发 chat:error，前端提供"重试"按钮
+				// P2 流式失败（不重试，§5.4）：转发 chat:error；有部分文本则落库 error
+				if full.Len() > 0 {
+					finish = "error"
+				}
 				payload := map[string]any{
 					"message_id": msgID,
 					"error":      apperr.FromErrorEvent(ev.Error),
@@ -367,10 +523,25 @@ func (b *Binding) Ask(question string, rootIDs []string, topK int) (string, erro
 		})
 
 		if err != nil {
-			b.emit(event.ChatError, map[string]any{
-				"message_id": msgID,
-				"error":      apperr.From(err),
-			})
+			cancelledAsk := ctx.Err() != nil || apperr.Is(err, apperr.CodeJobCancelled)
+			if cancelledAsk {
+				// 用户取消：部分文本以 finish_reason=cancelled 落库（工作单 §1）
+				finish = "cancelled"
+				b.emit(event.ChatDone, map[string]any{
+					"message_id":    msgID,
+					"finish_reason": "cancelled",
+					"no_hit":        noHitFlag,
+				})
+			} else {
+				b.emit(event.ChatError, map[string]any{
+					"message_id": msgID,
+					"error":      apperr.From(err),
+				})
+			}
+		}
+		// 空内容的取消不落库（避免历史里出现空气泡）；正常完成（stop）即使是空回答也保留
+		if finish != "" && (full.Len() > 0 || finish == "stop") {
+			appendAssistant(finish)
 		}
 	}()
 
@@ -444,12 +615,12 @@ func (b *Binding) llmConfig() *model.LLMConfig {
 // CancelAsk 取消进行中的提问。
 func (b *Binding) CancelAsk(messageID string) error {
 	b.mu.Lock()
-	cancel, ok := b.asks[messageID]
+	handle, ok := b.asks[messageID]
 	b.mu.Unlock()
 	if !ok {
 		return apperr.New(apperr.CodeNotFound, "该回答已结束")
 	}
-	cancel()
+	handle.cancel()
 	return nil
 }
 

@@ -34,6 +34,7 @@ type App struct {
 	dataDir    string
 	rootsDB    *sql.DB
 	roots      *store.Roots
+	sessions   *store.Sessions
 	sup        *sidecar.Supervisor
 	bind       *binding.Binding
 	lifeCtx    context.Context
@@ -75,6 +76,7 @@ func New() *App {
 		}
 	}
 	roots := store.NewRoots(rootsDB)
+	sessions := store.NewSessions(rootsDB, logger)
 	if n, ierr := roots.ImportLegacy(filepath.Join(dataDir, "roots.json")); ierr != nil {
 		logger.Warn("导入旧版 roots.json 失败", "err", ierr)
 	} else if n > 0 {
@@ -113,6 +115,7 @@ func New() *App {
 		ConfigPath: cfgPath,
 		Config:     cfg,
 		Roots:      roots,
+		Sessions:   sessions,
 		Sup:        sup,
 		Emit:       a.emit,
 		Logger:     logger,

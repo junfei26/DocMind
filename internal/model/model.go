@@ -119,3 +119,25 @@ type Capabilities struct {
 	ModelState    string   `json:"model_state"`
 	LLMConfigured bool     `json:"llm_configured"`
 }
+
+// Session 是一个会话（P2-1b）。
+type Session struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
+	MessageCount int    `json:"message_count"`
+}
+
+// Message 是一条历史消息（P2-1b；citations 为 §7.4 完整结构快照）。
+type Message struct {
+	ID           string     `json:"id"`
+	SessionID    string     `json:"session_id"`
+	Role         string     `json:"role"`
+	Content      string     `json:"content"`
+	Citations    []Citation `json:"citations"`
+	NoHit        bool       `json:"no_hit"`
+	FinishReason string     `json:"finish_reason"`
+	TraceID      string     `json:"trace_id,omitempty"`
+	CreatedAt    string     `json:"created_at"`
+}
