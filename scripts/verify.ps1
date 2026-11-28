@@ -47,7 +47,12 @@ function Test-Tool {
 }
 
 # ---- P1 Go ----------------------------------------------------------------
-Invoke-Step 'go build ./...' { go build ./... }
+# 新鲜克隆没有 frontend/dist 时，main.go 的 //go:embed all:frontend/dist 会让
+# go build/vet/test 失败（P2-5 实测）；先创建 gitignore 内的占位目录。
+Invoke-Step 'go build ./...' {
+    & (Join-Path $PSScriptRoot 'ensure-frontend-dist.ps1')
+    go build ./...
+}
 Invoke-Step 'go vet ./...' { go vet ./... }
 
 if (Test-Tool 'golangci-lint') {
