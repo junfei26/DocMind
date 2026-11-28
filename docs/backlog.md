@@ -118,7 +118,7 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 
 ## P2 — 体验与工程质量
 
-### P2-1 设置页与会话列表
+### P2-1 设置页与会话列表 ✅（设置页 2026-11-27 / 会话列表 2026-11-28 完成）
 
 - **工作单（设置页，已完成）**：[`docs/workorders/P2-1-settings-page.md`](workorders/P2-1-settings-page.md)
 - **工作单（会话列表）**：[`docs/workorders/P2-1b-session-list.md`](workorders/P2-1b-session-list.md)（含消息持久化与 `Ask(sessionID)`）
@@ -126,6 +126,9 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 - **注意**：原记录「`GetSettings/SaveSettings` 的 DTO 字段名是 Go 结构体名」已核实为**不成立**——`Settings`
   带 json tag，Wails 生成的是 snake_case（`llm/rag/ui/privacy/has_api_key`），无需改 DTO；
   但 UI 侧仍应在 `types/models.ts` 自定义 interface，避免 `config.*` 生成类泄漏进组件。
+- **验收后修复（2026-11-28）**：`ListSessions` 加 `rowid` 兜底排序（同毫秒不抖）；`ListMessages` 对不存在会话返回
+  `E_NOT_FOUND`；旧流事件按 `message_id` 缓冲隔离，切换会话不再产生幽灵消息；空内容取消不落库；
+  修复 `docs/backlog.md` / `docs/db-schema.md` 的 BOM 与 AGENTS 中重复的 `ListMessages` 行。
 
 ### P2-2 索引增量与取消 ✅（2026-11-28 完成）
 

@@ -40,16 +40,17 @@ CREATE TABLE sessions (
   updated_at TEXT NOT NULL
 );
 
--- 消息（citations 存 JSON 数组快照，避免索引变动后引用失效；P1-3 起写入）
+-- 消息（citations 存 JSON 数组快照，避免索引变动后引用失效；P2-1b 起由 Ask 写入）
 CREATE TABLE messages (
-  id         TEXT PRIMARY KEY,
-  session_id TEXT NOT NULL REFERENCES sessions(id),
-  role       TEXT NOT NULL CHECK (role IN ('user','assistant')),
-  content    TEXT NOT NULL,
-  citations  TEXT,
-  no_hit     INTEGER NOT NULL DEFAULT 0,
-  trace_id   TEXT,
-  created_at TEXT NOT NULL
+  id            TEXT PRIMARY KEY,
+  session_id    TEXT NOT NULL REFERENCES sessions(id),
+  role          TEXT NOT NULL CHECK (role IN ('user','assistant')),
+  content       TEXT NOT NULL,
+  citations     TEXT,
+  no_hit        INTEGER NOT NULL DEFAULT 0,
+  trace_id      TEXT,
+  created_at    TEXT NOT NULL,
+  finish_reason TEXT NOT NULL DEFAULT 'stop'  -- stop / cancelled / error（P2-1b 迁移 0002）
 );
 CREATE INDEX idx_messages_session ON messages(session_id, created_at);
 
