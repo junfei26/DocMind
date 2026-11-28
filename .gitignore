@@ -1,7 +1,8 @@
 # 构建产物
 build/bin/
 frontend/dist/
-frontend/wailsjs/
+frontend/coverage/
+# frontend/wailsjs/ 自 P2-3 起入库（生成物，禁止手改；门禁校验同步）
 
 # 依赖
 node_modules/
