@@ -11,3 +11,6 @@
 *.jpeg  binary
 *.ico   binary
 *.icns  binary
+
+# Wails 生成的 TS 绑定固定 LF（工具写 LF；core.autocrlf=true 下否则会显示假脏）
+frontend/wailsjs/** text eol=lf
