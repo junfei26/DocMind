@@ -78,13 +78,20 @@ if (Test-Tool 'npm') {
             Pop-Location
         }
     }
+    Invoke-Step 'frontend: eslint' {
+        Push-Location (Join-Path $root 'frontend')
+        npm run lint
+        Pop-Location
+    }
+    Invoke-Step 'frontend: vitest' {
+        Push-Location (Join-Path $root 'frontend')
+        npm run test
+        Pop-Location
+    }
 }
 else {
     Skip-Step 'frontend' '未安装 npm'
 }
-
-Skip-Step 'frontend: eslint' 'M1 接入 eslint'
-Skip-Step 'frontend: vitest' 'M1 接入 vitest'
 
 # ---- P2 引擎 --------------------------------------------------------------
 if (Test-Tool 'uv') {
@@ -125,13 +132,29 @@ Invoke-Step 'check-openapi' { & (Join-Path $PSScriptRoot 'check-openapi.ps1') }
 
 # ---- 构建 ----------------------------------------------------------------
 # 注意顺序：wails build -clean 会清空 build\bin，必须先构建 P1 再打包 sidecar。
+$wailsBuilt = $false
 if (-not $SkipWailsBuild) {
     if (Test-Tool 'wails') {
         Invoke-Step 'wails build' { wails build -clean -platform windows/amd64 }
+        $wailsBuilt = $true
     }
     else {
         Skip-Step 'wails build' '未安装 wails CLI'
     }
+}
+
+# 生成物同步校验（P2-3）：wailsjs 已入库，绑定漂移必须在这里暴露。
+# 该检查只在工作区已提交/已暂存 wailsjs 时可靠；漂移 = 重新生成后提交。
+if ($wailsBuilt) {
+    Invoke-Step 'frontend: wailsjs up-to-date' {
+        git diff --exit-code -- frontend/wailsjs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host 'frontend/wailsjs 与重新生成的绑定不一致：请提交 wailsjs 生成物（禁止手改）。' -ForegroundColor Yellow
+        }
+    }
+}
+else {
+    Skip-Step 'frontend: wailsjs up-to-date' 'wails build 未执行（跳过或未安装 wails CLI）'
 }
 
 if (Test-Tool 'uv') {
