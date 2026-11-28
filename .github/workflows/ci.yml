@@ -1,0 +1,106 @@
+# P2-5：CI 门禁（工作单 docs/workorders/P2-5-ci.md）。
+# 口径与能力边界见 AGENTS.md §9.5：windows job 全量 1–18 步；go-race 是仓库唯一的
+# -race 证据（本机 CGO_ENABLED=0 跑不了，ADR 0001）；图片 OCR 不在 CI（runner 无
+# 中文语言包，DOCMIND_SMOKE_SKIP_IMAGE=1），音频覆盖（预下载 whisper base）。
+# CI 不使用任何密钥：LLM 全部走 scripts/llm-stub.py。
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-verify:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      DOCMIND_SMOKE_SKIP_IMAGE: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.9'
+          python-version: '3.11'
+          enable-cache: true
+
+      - name: Install Wails CLI
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.1
+          "$(go env GOPATH)\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+        shell: pwsh
+
+      - name: Cache repo caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/models
+            .cache/uv
+            .cache/uv-python
+            .cache/npm
+            .cache/gomod
+            .cache/go-build
+          key: docmind-cache-${{ runner.os }}-${{ hashFiles('go.sum', 'frontend/package-lock.json', 'sidecar/uv.lock', 'scripts/fetch-models.ps1') }}
+          restore-keys: docmind-cache-${{ runner.os }}-
+
+      # 先 sync（fetch-models 优先用 sidecar/.venv），再下载模型
+      - name: Sync sidecar deps
+        run: uv sync --extra dev --frozen
+        working-directory: sidecar
+
+      - name: Fetch models (whisper base)
+        run: powershell -ExecutionPolicy Bypass -File scripts/fetch-models.ps1 -Whisper base
+        shell: pwsh
+
+      - name: Verify
+        run: powershell -ExecutionPolicy Bypass -File scripts/verify.ps1
+        shell: pwsh
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: docmind-windows-x64
+          path: |
+            build/bin/DocMind.exe
+            build/bin/sidecar/**
+          retention-days: 7
+
+  go-race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      # main.go 的 //go:embed all:frontend/dist 要求目录非空；race job 不构建前端
+      - name: Ensure frontend/dist (go:embed placeholder)
+        run: pwsh -File scripts/ensure-frontend-dist.ps1
+
+      - name: go test -race
+        run: go test ./... -race -count=1
