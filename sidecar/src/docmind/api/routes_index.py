@@ -59,9 +59,7 @@ async def start_index(request: Request, body: IndexStartRequest) -> IndexStartRe
     return IndexStartResponse(job_id=job_id)
 
 
-def _run_scan(
-    state: AppState, roots: list[RootSpec], job_id: str, options: IndexOptions
-) -> None:
+def _run_scan(state: AppState, roots: list[RootSpec], job_id: str, options: IndexOptions) -> None:
     try:
         state.index.scan(
             roots,

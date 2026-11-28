@@ -145,9 +145,9 @@ def test_deleted_file_is_soft_deleted(tmp_path: Path) -> None:
     assert all(r[1] is not None for r in rows), "chunks.deleted_at 应有值"
 
     citations = Retriever(store, CountingEncoder()).search("增量测试", ["r1"], 5)
-    assert all(
-        not c["rel_path"].endswith("doc1.txt") for c in citations
-    ), "软删文件不得出现在检索结果"
+    assert all(not c["rel_path"].endswith("doc1.txt") for c in citations), (
+        "软删文件不得出现在检索结果"
+    )
 
 
 # ---- 5) root 不存在：不删除任何行 --------------------------------------------
@@ -175,9 +175,7 @@ def test_missing_root_does_not_delete(tmp_path: Path) -> None:
     assert "根目录不存在" in reasons
 
 
-def test_incomplete_walk_skips_soft_delete(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_incomplete_walk_skips_soft_delete(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """子目录不可读（os.walk onerror）时遍历不完整，必须跳过软删（P2-2 复查）。"""
     from docmind.index import store as store_mod
 

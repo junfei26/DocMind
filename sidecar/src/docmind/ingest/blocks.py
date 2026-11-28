@@ -13,10 +13,10 @@ from dataclasses import dataclass
 class Block:
     """一个结构块：locator 在原文中定位，title_path 提供可读上下文。"""
 
-    locator: str            # p12 / para12 / sheet:S1!r1:r30 / slide:7 / line:N
-    title_path: str         # 如 "采购合同 > 第三条 违约责任"
+    locator: str  # p12 / para12 / sheet:S1!r1:r30 / slide:7 / line:N
+    title_path: str  # 如 "采购合同 > 第三条 违约责任"
     text: str
-    start_off: int = 0      # 块内文本偏移；纯文本类为相对整个文件的字符偏移
+    start_off: int = 0  # 块内文本偏移；纯文本类为相对整个文件的字符偏移
     end_off: int = 0
 
     def is_empty(self) -> bool:

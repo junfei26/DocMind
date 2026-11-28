@@ -65,18 +65,17 @@ async def stream_chat(
     for attempt in range(MAX_ATTEMPTS):
         stream_started = False
         try:
-            async with httpx.AsyncClient(
-                timeout=httpx.Timeout(timeout_seconds)
-            ) as client, client.stream(
-                "POST", url, json=payload, headers=headers
-            ) as resp:
+            async with (
+                httpx.AsyncClient(timeout=httpx.Timeout(timeout_seconds)) as client,
+                client.stream("POST", url, json=payload, headers=headers) as resp,
+            ):
                 if resp.status_code != 200:
                     await resp.aread()
                     raise _error_for_status(resp.status_code)
                 async for line in resp.aiter_lines():
                     if not line.startswith("data:"):
                         continue
-                    data = line[len("data:"):].strip()
+                    data = line[len("data:") :].strip()
                     if not data:
                         continue
                     if data == "[DONE]":

@@ -150,9 +150,7 @@ def parse(path: Path, context: Any | None = None) -> list[Block]:
                 t1_ms = min(t0_ms + 1, duration_ms)
             locator = f"t{_format_ts(t0_ms)}-t{_format_ts(t1_ms)}"
             if not _LOCATOR_RE.match(locator):
-                raise DocMindError(
-                    E_INTERNAL, "音频时间戳格式异常", details={"locator": locator}
-                )
+                raise DocMindError(E_INTERNAL, "音频时间戳格式异常", details={"locator": locator})
             blocks.append(
                 Block(
                     locator=locator,

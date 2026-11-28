@@ -86,9 +86,7 @@ async def query(request: Request, body: QueryRequest) -> StreamingResponse:
                 yield _sse({"type": "delta", "text": piece})
                 time.sleep(0.012)
             yield _sse({"type": "citations", "citations": citations})
-            yield _sse(
-                {"type": "done", "finish_reason": "stop", "no_hit": False, "m0": True}
-            )
+            yield _sse({"type": "done", "finish_reason": "stop", "no_hit": False, "m0": True})
 
         state.logger.info(
             "问答完成（本地摘要）",

@@ -520,11 +520,7 @@ class IndexStore:
                 if not walk_ok.get(root.id, False):
                     continue
                 base = Path(root.path)
-                seen = {
-                    _rel(root.path, abs_path)
-                    for r, abs_path in candidates
-                    if r.id == root.id
-                }
+                seen = {_rel(root.path, abs_path) for r, abs_path in candidates if r.id == root.id}
                 removed = self._soft_delete_missing(root.id, seen)
                 if removed:
                     jobs.add_reason(
@@ -560,8 +556,7 @@ class IndexStore:
     def _soft_delete_missing(self, root_id: str, seen_rel_paths: set[str]) -> int:
         """把该 root 下本次扫描未出现的文件软删（files/chunks.deleted_at + 清 fts/vec）。"""
         rows = self._db.execute(
-            "SELECT doc_id, rel_path FROM files "
-            "WHERE root_id = ? AND deleted_at IS NULL",
+            "SELECT doc_id, rel_path FROM files WHERE root_id = ? AND deleted_at IS NULL",
             (root_id,),
         ).fetchall()
         now = now_string()
@@ -571,9 +566,7 @@ class IndexStore:
                 continue
             self._db.execute("BEGIN")
             try:
-                self._db.execute(
-                    "UPDATE files SET deleted_at = ? WHERE doc_id = ?", (now, doc_id)
-                )
+                self._db.execute("UPDATE files SET deleted_at = ? WHERE doc_id = ?", (now, doc_id))
                 chunk_ids = [
                     row[0]
                     for row in self._db.execute(
@@ -745,8 +738,7 @@ class IndexStore:
         k = min(limit * 4 if root_ids else limit, 256)
         try:
             rows = self._db.execute(
-                "SELECT chunk_id, distance FROM vec_chunks "
-                "WHERE embedding MATCH ? AND k = ?",
+                "SELECT chunk_id, distance FROM vec_chunks WHERE embedding MATCH ? AND k = ?",
                 (pack_vector(query_vec), k),
             ).fetchall()
         except sqlite3.OperationalError:
@@ -818,9 +810,7 @@ class IndexStore:
             )
         return out
 
-    def _chunk_metadata(
-        self, chunk_ids: list[str], root_ids: list[str]
-    ) -> list[dict[str, Any]]:
+    def _chunk_metadata(self, chunk_ids: list[str], root_ids: list[str]) -> list[dict[str, Any]]:
         """按 chunk_id 批量取块元数据（过滤已删除与根授权）。"""
         placeholders = ",".join("?" for _ in chunk_ids)
         params: list[Any] = list(chunk_ids)
@@ -859,9 +849,7 @@ class IndexStore:
             vectors = 0
             if self.vec_enabled:
                 try:
-                    vectors = int(
-                        self._db.execute("SELECT COUNT(*) FROM vec_chunks").fetchone()[0]
-                    )
+                    vectors = int(self._db.execute("SELECT COUNT(*) FROM vec_chunks").fetchone()[0])
                 except sqlite3.OperationalError:
                     vectors = 0
         return {"files": int(files), "chunks": int(chunks), "vectors": vectors}

@@ -166,7 +166,7 @@ def test_query_sse_stream_and_citations(tmp_path: Path) -> None:
     events = []
     for line in resp.text.splitlines():
         if line.startswith("data: "):
-            events.append(json.loads(line[len("data: "):]))
+            events.append(json.loads(line[len("data: ") :]))
     types = [ev["type"] for ev in events]
     assert "status" in types and "delta" in types and "citations" in types and "done" in types
     answer = "".join(ev["text"] for ev in events if ev["type"] == "delta")
@@ -215,6 +215,7 @@ def test_retryable_codes() -> None:
     assert DocMindError("E_INPUT_INVALID", "x").http_status == 400
     with pytest.raises(DocMindError):
         raise DocMindError("E_INPUT_INVALID", "bad")
+
 
 def _index_corpus(state: AppState, tmp_path: Path) -> None:
     jobs = JobRegistry()

@@ -57,9 +57,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     port = int(sock.getsockname()[1])
-    srv = uvicorn.Server(
-        uvicorn.Config(app, log_config=None, access_log=False, lifespan="off")
-    )
+    srv = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False, lifespan="off"))
 
     def request_stop(reason: str) -> None:
         logger.info("准备退出", extra={"extra_fields": {"reason": reason}})

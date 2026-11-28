@@ -30,9 +30,7 @@ def build_citations(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return citations
 
 
-def format_context(
-    citations: list[dict[str, Any]], max_tokens: int = 6000
-) -> str:
+def format_context(citations: list[dict[str, Any]], max_tokens: int = 6000) -> str:
     """prompt 上下文：[n] 文件别名 · locator + 片段（无 abs_path）。
 
     max_tokens 来自 config.rag.max_context_tokens（§7.5 上下文预算）；
