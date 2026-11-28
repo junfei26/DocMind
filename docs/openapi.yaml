@@ -120,13 +120,39 @@ paths:
                   done: { type: integer }
                   total: { type: integer }
                   indexed: { type: integer }
+                  unchanged: { type: integer, description: 内容未变跳过的文件数（P2-2） }
                   skipped: { type: integer }
                   failed: { type: integer }
+                  cancelled: { type: boolean, description: 用户取消（P2-2） }
                   reasons:
                     type: array
                     items: { type: string }
                   file: { type: string }
                   error: { type: string }
+        '404': { description: 任务不存在（E_NOT_FOUND） }
+
+  /v1/jobs/{job_id}/cancel:
+    post:
+      summary: 取消索引任务（P2-2）
+      description: |
+        running → 置 cancelled（扫描线程在下一个检查点退出，已索引内容保留）；
+        未知 job → 404；已结束 → 200 幂等，不改状态。
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: 已接受取消（或幂等返回当前状态）
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id, state]
+                properties:
+                  job_id: { type: string }
+                  state: { type: string }
         '404': { description: 任务不存在（E_NOT_FOUND） }
 
   /v1/query:

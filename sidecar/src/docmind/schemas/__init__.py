@@ -8,6 +8,7 @@ from .responses import (
     CapabilitiesResponse,
     HealthResponse,
     IndexStartResponse,
+    JobCancelResponse,
     JobStatusResponse,
     ShutdownResponse,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "IndexOptions",
     "IndexStartRequest",
     "IndexStartResponse",
+    "JobCancelResponse",
     "JobStatusResponse",
     "QueryRequest",
     "RootSpecIn",

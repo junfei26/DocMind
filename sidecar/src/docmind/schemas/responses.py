@@ -36,11 +36,20 @@ class JobStatusResponse(BaseModel):
     done: int = 0
     total: int = 0
     indexed: int = 0
+    unchanged: int = 0
     skipped: int = 0
     failed: int = 0
+    cancelled: bool = False
     reasons: list[str] = Field(default_factory=list)
     file: str = ""
     error: str = ""
+
+
+class JobCancelResponse(BaseModel):
+    """POST /v1/jobs/{job_id}/cancel 响应（P2-2 §3.3）。"""
+
+    job_id: str
+    state: str
 
 
 class ShutdownResponse(BaseModel):
