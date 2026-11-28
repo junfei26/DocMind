@@ -45,8 +45,9 @@ func TestWithinRejectsTraversal(t *testing.T) {
 }
 
 func TestRedactHidesFullPath(t *testing.T) {
-	redacted := security.Redact(`D:\code\私人\合同.pdf`)
-	if redacted == `D:\code\私人\合同.pdf` {
+	input := filepath.Join("code", "私人", "合同.pdf")
+	redacted := security.Redact(input)
+	if redacted == input {
 		t.Fatal("日志里不应出现完整路径")
 	}
 	if filepath.Base(redacted) != "合同.pdf" {
