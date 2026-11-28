@@ -184,7 +184,7 @@ searching/
 │   ├── smoke.ps1                # 端到端冒烟（见 §9）
 │   ├── verify.ps1               # 唯一门禁，串起 §9 全部命令
 │   ├── check-openapi.ps1        # openapi.yaml 与实现/类型一致性
-│   ├── audit.ps1                # govulncheck / pip-audit / pnpm audit
+│   ├── audit.ps1                # govulncheck / uv audit（P2-4 起，替代 pip-audit）/ pnpm audit
 │   └── fetch-models.ps1         # 预下载模型（离线打包用）
 │
 ├── docs/
@@ -586,7 +586,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 | Wails 环境 | `wails doctor` | 全部 `SUCCESS`（含 WebView2） |
 | Go | `go version` | ≥ go1.23 |
 | Node/pnpm | `node -v; pnpm -v` | Node 20.x / pnpm 9.x |
-| Python/uv | `uv --version; uv run python -V` | uv ≥ 0.5 / Python 3.11.x |
+| Python/uv | `uv --version; uv run python -V` | uv ≥ 0.13（`uv audit` 要求，P2-4）/ Python 3.11.x |
 
 ### 9.2 分层命令（每层失败即中止）
 
@@ -601,14 +601,14 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 | 7 | 前端 Lint | `pnpm -C frontend lint` | 0 error（warning ≤ 0） |
 | 8 | 前端单测 | `pnpm -C frontend test -- --run` | 全 PASS |
 | 9 | P2 依赖 | `cd sidecar; uv sync --frozen` | 无 lockfile 变更 |
-| 10 | P2 Lint/格式 | `cd sidecar; uv run ruff check .; uv run ruff format --check .` | 0 diff |
+| 10 | P2 Lint/格式 | `cd sidecar; uv run ruff check .; uv run ruff format --check .` | 两者作用域均为 `.`（含 conftest/entry，不只 src tests）；0 error / 0 diff |
 | 11 | P2 类型 | `cd sidecar; uv run mypy src` | 0 error |
-| 12 | P2 单测 | `cd sidecar; uv run pytest -q` | 全 PASS，覆盖率 ≥ 60% |
+| 12 | P2 单测 | `cd sidecar; uv run pytest -q --cov=docmind --cov-report=term-missing --cov-fail-under=60` | 全 PASS，覆盖率 ≥ 60%（硬门槛，低于即非 0；P2-4） |
 | 13 | 契约一致性 | `powershell -ExecutionPolicy Bypass -File scripts/check-openapi.ps1` | `openapi.yaml` ↔ Pydantic ↔ TS 类型 无差异 |
 | 14 | P2 打包 | `powershell -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1` | 产出 `build/bin/sidecar/docmind-sidecar.exe`，冷启动 ≤ 3s |
 | 15 | P1 打包 | `wails build -clean -platform windows/amd64` | 产出 `build/bin/DocMind.exe` |
 | 16 | 端到端冒烟 | `powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1` | 见 §9.3 断言全通过 |
-| 17 | 依赖审计 | `powershell -ExecutionPolicy Bypass -File scripts/audit.ps1` | 无 HIGH/CRITICAL；CVE 有豁免记录 |
+| 17 | 依赖审计 | `powershell -ExecutionPolicy Bypass -File scripts/audit.ps1`；Python 段为 `uv audit --no-dev`（仅生产依赖） | 无 HIGH/CRITICAL；CVE 有豁免记录（`--ignore-vuln` 精确豁免 + backlog 登记，禁止 `--ignore` 全量放行） |
 | 18 | 一键门禁 | `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` | 1–17 全绿，末尾打印 `VERIFY OK` |
 
 > **Windows PowerShell 5.1 注意**（本机实测）：
