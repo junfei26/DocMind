@@ -1,7 +1,7 @@
 """文本文件读取与类型判定。
 
 P1-1 起 PDF / Office 四类由 ingest/pdf.py 与 ingest/office.py 直接解析；
-音频 / 图片仍属待支持（P1-5 接入 ASR / OCR，AGENTS.md §2.2）。
+P1-5 起音频（audio.py）与图片（image.py）接入，扩展名以 AGENTS §11-D 为准。
 """
 
 from __future__ import annotations
@@ -35,21 +35,24 @@ TEXT_EXTS: frozenset[str] = frozenset(
 # P1-1 已接入解析器的文档类
 DOC_EXTS: frozenset[str] = frozenset({".pdf", ".docx", ".xlsx", ".pptx"})
 
-# 媒体类（需要 ASR / OCR，P1-5 接入）
-MEDIA_EXTS: frozenset[str] = frozenset({".mp3", ".wav", ".m4a", ".png", ".jpg", ".jpeg"})
+# P1-5 已接入的媒体类
+AUDIO_EXTS: frozenset[str] = frozenset({".mp3", ".wav", ".m4a"})
+IMAGE_EXTS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg"})
 
 MAX_CHARS = 2_000_000
 
 
 def kind_of(suffix: str) -> str:
-    """返回 text | doc | media | unknown。"""
+    """返回 text | doc | audio | image | unknown。"""
     s = suffix.lower()
     if s in TEXT_EXTS:
         return "text"
     if s in DOC_EXTS:
         return "doc"
-    if s in MEDIA_EXTS:
-        return "media"
+    if s in AUDIO_EXTS:
+        return "audio"
+    if s in IMAGE_EXTS:
+        return "image"
     return "unknown"
 
 
