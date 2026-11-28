@@ -139,11 +139,12 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
   取消时 `stage` 收尾为 `done`（Go 轮询据此等最终计数）；检索兜底过滤 `chunks.deleted_at`；
   补旧库 0003 迁移与遍历失败用例。
 
-### P2-3 前端质量门禁
+### P2-3 前端质量门禁 ✅（2026-11-28 完成）
 
 - **工作单**：[`docs/workorders/P2-3-frontend-quality-gate.md`](workorders/P2-3-frontend-quality-gate.md)
 - **目标**：接 eslint 9（flat config）+ vitest 3，补 `CitationCard` / `Composer` / 会话与聊天 store 的测试；`frontend/wailsjs` 生成物入库，解决新克隆 typecheck 失败。
 - **验收**：`scripts/verify.ps1` 里 eslint / vitest 从 `[SKIP]` 变 `[OK]`，汇总 17 通过 / 4 跳过；幽灵消息回归用例可失败可恢复。
+- **完成记录**：eslint 9.39.5 + vitest 3.2.7（精确版本）落地，17 个用例全过；`wailsjs` 入库（28f3e9b）并在门禁加 `wailsjs up-to-date` 同步校验；新克隆（worktree）`npm install && npm run typecheck` 通过；幽灵消息回归用例经"禁用修复→失败→恢复"自检有效。
 
 ### P2-4 Python 质量门禁
 
