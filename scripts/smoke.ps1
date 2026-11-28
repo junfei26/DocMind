@@ -13,6 +13,11 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 . (Join-Path $PSScriptRoot 'env.ps1')
 
+# P2-5：CI（GitHub runner 不保证有中文 OCR 语言包）设 DOCMIND_SMOKE_SKIP_IMAGE=1 时，
+# 用不含 sample.png 的临时语料建索引并跳过图片断言；不设时本地行为完全不变。
+$script:skipImage = ($env:DOCMIND_SMOKE_SKIP_IMAGE -eq '1')
+$script:smokeDocs = ''
+
 $script:errors = @()
 $script:skips = @()
 
@@ -41,6 +46,13 @@ function Wait-Until {
         Start-Sleep -Milliseconds $IntervalMs
     }
     return $false
+}
+
+# 工具探测（与 verify.ps1 同名同义）。此前从未定义——exe 存在时引擎三级回退的
+# elseif 分支不会执行，bug 一直潜伏；CI 模式实跑（sidecar exe 缺失）才暴露（P2-5）。
+function Test-Tool {
+    param([string]$Name)
+    return [bool](Get-Command $Name -ErrorAction SilentlyContinue)
 }
 
 function Post-Json {
@@ -207,6 +219,14 @@ try {
     Assert-True $unauthorized '缺少 token 时返回 401'
 
     $docs = Join-Path $root 'testdata\docs'
+    if ($script:skipImage) {
+        $script:smokeDocs = Join-Path $env:TEMP ("docmind-smoke-docs-" + [guid]::NewGuid())
+        New-Item -ItemType Directory -Force -Path $script:smokeDocs | Out-Null
+        Get-ChildItem $docs -File | Where-Object { $_.Name -ne 'sample.png' } |
+            Copy-Item -Destination $script:smokeDocs
+        $docs = $script:smokeDocs
+        Write-Host '  CI 模式：语料不含 sample.png（跳过图片 OCR）' -ForegroundColor DarkGray
+    }
     $indexResp = Post-Json -Uri "$base/v1/index" -Headers $headers -Body @{
         roots = @(@{ id = 'smoke-root'; path = $docs; display_name = 'docs'; is_dir = $true })
     }
@@ -350,8 +370,8 @@ try {
     if (-not $audioReady -and -not (Test-Path $whisperBin)) {
         Note-Skip 'P1-5 音频断言（whisper 模型未下载：先跑 scripts/fetch-models.ps1）'
     }
-    if ($caps.ocr_state -ne 'ready') {
-        Note-Skip 'P1-5 图片断言（系统 OCR 语言包不可用）'
+    if ($script:skipImage -or $caps.ocr_state -ne 'ready') {
+        Note-Skip 'P1-5 图片断言（CI 跳过 / 系统 OCR 语言包不可用）'
     }
     if ($audioReady -or (Test-Path $whisperBin)) {
         $audioResp = Post-Json -Uri "$base/v1/query" -Headers $headers -Body @{
@@ -372,7 +392,7 @@ try {
             Assert-True ($audioCite.locator -match '^t\d\d:\d\d:\d\d\.\d{3}-') "P1-5：音频 locator 形状（$($audioCite.locator)）"
         }
     }
-    if ($caps.ocr_state -eq 'ready') {
+    if (-not $script:skipImage -and $caps.ocr_state -eq 'ready') {
         $imgResp = Post-Json -Uri "$base/v1/query" -Headers $headers -Body @{
             question = '图片里的合同编号是什么'
             root_ids = @('smoke-root')
@@ -404,6 +424,9 @@ finally {
         Stop-Process -Id $engine.Id -Force -ErrorAction SilentlyContinue
     }
     Assert-True $stopped '引擎响应 shutdown 后自行退出'
+    if ($script:smokeDocs -and (Test-Path $script:smokeDocs)) {
+        Remove-Item -Recurse -Force $script:smokeDocs -ErrorAction SilentlyContinue
+    }
 }
 
 Write-Host ''
