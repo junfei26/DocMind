@@ -4,7 +4,8 @@
 [CmdletBinding()]
 param(
     [switch]$SkipWailsBuild,
-    [switch]$SkipNodeBuild
+    [switch]$SkipNodeBuild,
+    [switch]$SkipAudit   # 离线时跳过 uv audit（需联网）；CI 必须跑（P2-4）
 )
 
 $ErrorActionPreference = 'Continue'
@@ -102,12 +103,19 @@ if (Test-Tool 'uv') {
     }
     Invoke-Step 'python: pytest' {
         Push-Location (Join-Path $root 'sidecar')
-        uv run pytest -q
+        # 覆盖率硬门槛 ≥60%（P2-4；pyproject 里另有 addopts 双保险）
+        uv run pytest -q --cov=docmind --cov-report=term-missing --cov-fail-under=60
         Pop-Location
     }
     Invoke-Step 'python: ruff' {
         Push-Location (Join-Path $root 'sidecar')
-        uv run ruff check src tests
+        uv run ruff check .
+        # 必须显式短路：否则 check 失败后 format 成功会把 $LASTEXITCODE 覆盖成 0
+        if ($LASTEXITCODE -ne 0) {
+            Pop-Location
+            return
+        }
+        uv run ruff format --check .
         Pop-Location
     }
     # mypy strict 必须进门禁：单独手工跑等于没跑（ADR 0002）
@@ -180,7 +188,12 @@ if (Test-Tool 'govulncheck') {
 else {
     Skip-Step 'govulncheck' '未安装 govulncheck'
 }
-Skip-Step 'pip-audit' 'P2-4/CI 纳入（P0-1 已引入第三方依赖）'
+if ($SkipAudit) {
+    Skip-Step 'python: uv audit' '本地离线（-SkipAudit）'
+}
+else {
+    Invoke-Step 'python: uv audit' { & (Join-Path $PSScriptRoot 'audit.ps1') -PythonOnly }
+}
 Skip-Step 'pnpm audit' '当前使用 npm，M1 切换 pnpm 后纳入'
 
 # ---- 收尾：恢复 dev 依赖 --------------------------------------------------
