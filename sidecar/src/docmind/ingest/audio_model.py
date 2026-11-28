@@ -94,14 +94,21 @@ class AudioModelManager:
             # hf_hub_download 返回的是嵌套缓存路径（models--.../snapshots/...），
             # 而 model_path() 只认平铺文件。落成平铺路径，保证后续启动直接命中、
             # 离线时不再走 HF 的 HEAD 重试（实测嵌套布局每次启动多等约 22s）。
+            # 先 resolve：允许符号链接的 Windows 上 HF 会给相对 symlink，直接硬链接
+            # symlink 对象再改名会让相对目标失效（CI 实测 flat 不存在）。
             # 优先硬链接（同一份数据，不额外占磁盘）；跨卷等情况回退为复制。
-            if cached.resolve() != flat.resolve():
+            source = cached.resolve()
+            if source != flat.resolve():
                 tmp = flat.with_name(flat.name + ".part")
                 try:
-                    os.link(cached, tmp)
+                    os.link(source, tmp)
                 except OSError:
-                    shutil.copyfile(cached, tmp)
+                    shutil.copyfile(source, tmp)
                 tmp.replace(flat)
+            if not flat.exists() or flat.stat().st_size == 0:
+                # 兜底：不同平台的链接/缓存语义差异下，最终保证平铺文件真实存在
+                flat.unlink(missing_ok=True)
+                shutil.copyfile(source, flat)
             return flat
         except DocMindError:
             raise

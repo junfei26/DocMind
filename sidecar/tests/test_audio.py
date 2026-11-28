@@ -135,3 +135,32 @@ def test_corrupt_audio_maps_to_parse_failed(ingest_context: IngestContext, tmp_p
     with pytest.raises(DocMindError) as excinfo:
         parse_blocks(bad, ingest_context)
     assert excinfo.value.code == E_INGEST_PARSE_FAILED
+
+
+def test_download_follows_symlinked_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """HF 在允许符号链接的 Windows 上返回相对 symlink；平铺落盘必须是真实文件。"""
+    import os
+
+    import huggingface_hub
+
+    from docmind.ingest.audio_model import AudioModelManager
+
+    monkeypatch.delenv("DOCMIND_MODELS_DIR", raising=False)
+    data = tmp_path / "data"
+    target = data / "models" / "whisper"
+    blob = target / "blobs" / "ggml-base.bin"
+    blob.parent.mkdir(parents=True)
+    blob.write_bytes(b"model-bytes" * 512)
+    link = target / "snapshots" / "rev" / "ggml-base.bin"
+    link.parent.mkdir(parents=True)
+    try:
+        os.symlink(os.path.relpath(blob, link.parent), link)
+    except OSError:
+        pytest.skip("当前文件系统不允许创建符号链接（需 Developer Mode/管理员）")
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", lambda **_kw: str(link))
+
+    manager = AudioModelManager(data, logging.getLogger("test"))
+    flat = manager.download(data, "base")
+    assert flat == target / "ggml-base.bin"
+    assert flat.exists() and not flat.is_symlink()
+    assert flat.read_bytes() == blob.read_bytes()
