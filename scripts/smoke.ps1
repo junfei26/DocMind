@@ -160,7 +160,7 @@ $engineOut = Join-Path $root '.cache\smoke-engine.out'
 $engineErr = Join-Path $root '.cache\smoke-engine.err'
 
 # P1-2：嵌入模型缓存放仓库 .cache（smoke 数据目录每次清空，不能重复下载模型）
-$env:DOCMIND_MODELS_DIR = Join-Path $root '.cache\models\fastembed'
+$env:DOCMIND_MODELS_DIR = Join-Path $root '.cache\models'
 $env:HF_ENDPOINT = 'https://hf-mirror.com'
 $env:HF_HOME = Join-Path $root '.cache\models\hf'
 $env:HF_HUB_DISABLE_SYMLINKS_WARNING = '1'
@@ -323,6 +323,55 @@ try {
     }
     else {
         Note-Skip 'P1-3 stub LLM 断言（缺少 scripts/llm-stub.py）'
+    }
+
+    # ---- P1-5：媒体语料断言（模型/语言包缺失时 SKIP 并说明，不静默通过） ----
+    $caps = Invoke-RestMethod -Uri "$base/v1/capabilities" -Headers $headers -TimeoutSec 10
+    $audioReady = ($caps.audio_model_state -eq 'ready') -or ($caps.audio_model_state -eq 'loading')
+    $whisperBin = Join-Path $env:DOCMIND_MODELS_DIR ("whisper" + [IO.Path]::DirectorySeparatorChar + "ggml-base.bin")
+    if (-not $audioReady -and -not (Test-Path $whisperBin)) {
+        Note-Skip 'P1-5 音频断言（whisper 模型未下载：先跑 scripts/fetch-models.ps1）'
+    }
+    if ($caps.ocr_state -ne 'ready') {
+        Note-Skip 'P1-5 图片断言（系统 OCR 语言包不可用）'
+    }
+    if ($audioReady -or (Test-Path $whisperBin)) {
+        $audioResp = Post-Json -Uri "$base/v1/query" -Headers $headers -Body @{
+            question = '音频里违约金怎么规定的'
+            root_ids = @('smoke-root')
+            top_k    = 5
+        }
+        $audioCites = @()
+        foreach ($sseLine in ($audioResp.Content -split "`n")) {
+            if ($sseLine -match '^data: (.+)$') {
+                $ev = $Matches[1] | ConvertFrom-Json
+                if ($ev.type -eq 'citations') { $audioCites = @($ev.citations) }
+            }
+        }
+        $audioCite = $audioCites | Where-Object { $_.rel_path -like '*.mp3' } | Select-Object -First 1
+        Assert-True ([bool]$audioCite) 'P1-5：音频引用命中 sample.mp3'
+        if ($audioCite) {
+            Assert-True ($audioCite.locator -match '^t\d\d:\d\d:\d\d\.\d{3}-') "P1-5：音频 locator 形状（$($audioCite.locator)）"
+        }
+    }
+    if ($caps.ocr_state -eq 'ready') {
+        $imgResp = Post-Json -Uri "$base/v1/query" -Headers $headers -Body @{
+            question = '图片里的合同编号是什么'
+            root_ids = @('smoke-root')
+            top_k    = 5
+        }
+        $imgCites = @()
+        foreach ($sseLine in ($imgResp.Content -split "`n")) {
+            if ($sseLine -match '^data: (.+)$') {
+                $ev = $Matches[1] | ConvertFrom-Json
+                if ($ev.type -eq 'citations') { $imgCites = @($ev.citations) }
+            }
+        }
+        $imgCite = $imgCites | Where-Object { $_.rel_path -like '*.png' } | Select-Object -First 1
+        Assert-True ([bool]$imgCite) 'P1-5：图片引用命中 sample.png'
+        if ($imgCite) {
+            Assert-True ($imgCite.locator -eq 'page:1') "P1-5：图片 locator（$($imgCite.locator)）"
+        }
     }
 
     $shutdown = Post-Json -Uri "$base/v1/admin/shutdown" -Headers $headers -Body @{}

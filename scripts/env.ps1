@@ -14,6 +14,7 @@ $env:GOMODCACHE = Join-Path $root '.cache\gomod'
 $env:GOTMPDIR = Join-Path $root '.cache\gotmp'
 $env:npm_config_cache = Join-Path $root '.cache\npm'
 $env:UV_CACHE_DIR = Join-Path $root '.cache\uv'
+$env:DOCMIND_MODELS_DIR = Join-Path $root '.cache\models'
 $env:UV_PYTHON_INSTALL_DIR = Join-Path $root '.cache\uv-python'
 # 临时目录也收进仓库：否则 pytest 会在 sidecar/ 下生成 pytest-of-*，它带异常 ACL，
 # 直接让 `go build ./...` 报 "Access is denied"（2026-11-25 踩过）。

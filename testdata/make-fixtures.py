@@ -204,6 +204,70 @@ def make_pptx(path: pathlib.Path) -> None:
     prs.save(str(path))
 
 
+def make_png(path: pathlib.Path) -> None:
+    """P1-5：绘制中文合同片段（simSun），供 Windows.Media.Ocr 识别。"""
+    from PIL import Image, ImageDraw, ImageFont
+
+    width, height = 900, 420
+    img = Image.new("RGB", (width, height), "white")
+    draw = ImageDraw.Draw(img)
+
+    font_path = pathlib.Path("C:" + chr(92) + "Windows" + chr(92) + "Fonts" + chr(92) + "simsun.ttc")
+    font = ImageFont.truetype(str(font_path), 30) if font_path.exists() else ImageFont.load_default()
+
+    lines = [
+        "采购合同（图片样本）",
+        "合同编号:DM-2026-001",
+        "第三条 违约责任:违约金按合同总额的 0.5%/日 计算。",
+        "甲方:示例集团  乙方:示例供应链有限公司",
+        "第四条 交付与验收:2026-12-20 前完成交付。",
+    ]
+    y = 40
+    for line in lines:
+        draw.text((50, y), line, fill="black", font=font)
+        y += 62
+
+    img.save(str(path), format="PNG")
+
+
+def _normalize_office_zip(path: pathlib.Path) -> None:
+    """让 Office（zip）样本逐字节可复现。
+
+    - 条目时间戳固定为 1980-01-01；
+    - `docProps/core.xml` 的 created/modified 固定（openpyxl 会写当前时间）。
+    否则重跑生成器会产生无意义的二进制 diff（P1-5 重新生成样本时踩到）。
+    """
+    import re
+    import zipfile
+
+    tmp = path.with_name(path.name + ".tmp")
+    with zipfile.ZipFile(path) as src:
+        entries = [(item.filename, item.external_attr, src.read(item.filename)) for item in src.infolist()]
+
+    stamp = re.compile(rb"<dcterms:(created|modified)([^>]*)>[^<]*</dcterms:\1>")
+
+    def fix_core(data: bytes) -> bytes:
+        return stamp.sub(
+            lambda m: b"<dcterms:"
+            + m.group(1)
+            + m.group(2)
+            + b">1980-01-01T00:00:00Z</dcterms:"
+            + m.group(1)
+            + b">",
+            data,
+        )
+
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as dst:
+        for name, attr, data in entries:
+            if name == "docProps/core.xml":
+                data = fix_core(data)
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = attr
+            dst.writestr(info, data)
+    tmp.replace(path)
+
+
 def main() -> int:
     DOCS.mkdir(parents=True, exist_ok=True)
     make_pdf(DOCS / "sample-spec.pdf")
@@ -211,6 +275,9 @@ def main() -> int:
     make_docx(DOCS / "采购合同.docx")
     make_xlsx(DOCS / "报价单.xlsx")
     make_pptx(DOCS / "项目汇报.pptx")
+    make_png(DOCS / "sample.png")
+    for name in ("采购合同.docx", "报价单.xlsx", "项目汇报.pptx"):
+        _normalize_office_zip(DOCS / name)
     print("fixtures written to", DOCS)
     return 0
 
