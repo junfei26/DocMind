@@ -27,12 +27,14 @@ class RootSpecIn(BaseModel):
 
 
 class IndexOptions(BaseModel):
-    """切块参数（来自 P1 的 config.yaml rag 段；缺省时用契约默认值）。"""
+    """切块与解析限制（来自 P1 的 config.yaml rag / ingest 段；缺省用契约默认值）。"""
 
     model_config = ConfigDict(extra="ignore")
 
     chunk_size: int = Field(default=512, ge=64, le=4096)
     chunk_overlap: int = Field(default=64, ge=0, le=1024)
+    max_file_mb: int = Field(default=500, ge=1, le=10240)
+    audio_max_minutes: int = Field(default=120, ge=1, le=600)
 
 
 class IndexStartRequest(BaseModel):

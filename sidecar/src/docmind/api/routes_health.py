@@ -7,7 +7,7 @@ import time
 
 from fastapi import APIRouter, Request
 
-from ..ingest.text import DOC_EXTS, MEDIA_EXTS, TEXT_EXTS
+from ..ingest.text import AUDIO_EXTS, DOC_EXTS, IMAGE_EXTS, TEXT_EXTS
 from ..schemas import CapabilitiesResponse, HealthResponse
 from ..state import AppState
 
@@ -30,7 +30,9 @@ async def capabilities(request: Request) -> CapabilitiesResponse:
     state: AppState = request.app.state.docmind
     return CapabilitiesResponse(
         version=state.version,
-        extensions=sorted(TEXT_EXTS | DOC_EXTS | MEDIA_EXTS),
+        extensions=sorted(TEXT_EXTS | DOC_EXTS | AUDIO_EXTS | IMAGE_EXTS),
         model_state=state.encoder.state,
+        audio_model_state=state.audio.state,
+        ocr_state=state.ocr_state,
         indexed_files=state.index.stats()["files"],
     )

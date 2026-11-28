@@ -3,7 +3,7 @@
 请求/响应字段名一律 snake_case（§4.1）；新增字段先同步 docs/openapi.yaml。
 """
 
-from .requests import IndexStartRequest, QueryRequest, RootSpecIn, TraceOnlyRequest
+from .requests import IndexOptions, IndexStartRequest, QueryRequest, RootSpecIn, TraceOnlyRequest
 from .responses import (
     CapabilitiesResponse,
     HealthResponse,
@@ -15,6 +15,7 @@ from .responses import (
 __all__ = [
     "CapabilitiesResponse",
     "HealthResponse",
+    "IndexOptions",
     "IndexStartRequest",
     "IndexStartResponse",
     "JobStatusResponse",

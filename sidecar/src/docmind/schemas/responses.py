@@ -17,6 +17,8 @@ class CapabilitiesResponse(BaseModel):
     version: str
     extensions: list[str] = Field(default_factory=list)
     model_state: str = "not_loaded"
+    audio_model_state: str = "not_loaded"  # not_loaded | loading | ready | unavailable（P1-5）
+    ocr_state: str = "unavailable"  # ready | unavailable（P1-5）
     llm_configured: bool = False
     indexed_files: int = 0
 

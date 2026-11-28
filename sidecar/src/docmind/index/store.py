@@ -292,18 +292,33 @@ class IndexStore:
         job_id: str,
         chunk_size: int = 512,
         chunk_overlap: int = 64,
+        max_file_mb: int = 500,
+        audio_max_minutes: int = 120,
     ) -> None:
-        """扫描并建索引；chunk_size/overlap 由 config.rag 经 /v1/index.options 传入。"""
+        """扫描并建索引；切块与限制由 config.rag / config.ingest 经 /v1/index.options 传入。"""
+        data_dir = self.root.parent  # <data>/index → <data>（媒体模型缓存定位用）
         jobs.update(job_id, stage="scan", file="")
         candidates = self._collect(roots, jobs, job_id)
         jobs.update(job_id, stage="parse", total=len(candidates), done=0)
         warned_no_encoder = False
 
+        def cancelled() -> bool:
+            """任务被标记 cancelled 时通知解析器（P2-2 接入取消接口后自动生效）。"""
+            job = jobs.get(job_id)
+            return bool(job and job.get("state") == "cancelled")
+
+        context = dispatch.IngestContext(
+            data_dir=data_dir,
+            logger=self._log,
+            should_cancel=cancelled,
+            max_file_mb=max_file_mb,
+            audio_max_minutes=audio_max_minutes,
+        )
         for index, (root, abs_path) in enumerate(candidates, start=1):
             rel = _rel(root.path, abs_path)
             jobs.update(job_id, file=rel)
             try:
-                blocks = dispatch.parse_blocks(abs_path)
+                blocks = dispatch.parse_blocks(abs_path, context)
             except DocMindError as exc:
                 jobs.update(job_id, failed=_get_int(jobs, job_id, "failed") + 1)
                 jobs.add_reason(job_id, f"{rel}: {exc.message}")
@@ -484,14 +499,11 @@ class IndexStore:
     ) -> None:
         kind = text_ingest.kind_of(path.suffix)
         rel = _rel(root.path, path)
-        if kind in ("text", "doc"):
+        if kind in ("text", "doc", "audio", "image"):
             out.append((root, path))
             return
         jobs.update(job_id, skipped=_get_int(jobs, job_id, "skipped") + 1)
-        if kind == "media":
-            jobs.add_reason(job_id, f"待支持格式 {rel}（{path.suffix}，P1-5 接入 ASR/OCR）")
-        else:
-            jobs.add_reason(job_id, f"不在白名单 {rel}（{path.suffix or '无扩展名'}）")
+        jobs.add_reason(job_id, f"不在白名单 {rel}（{path.suffix or '无扩展名'}）")
 
     # ---- 检索：两路候选（融合在 rag/retriever） ---------------------------
     def vector_search(

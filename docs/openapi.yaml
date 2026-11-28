@@ -49,6 +49,8 @@ paths:
                     type: array
                     items: { type: string }
                   model_state: { type: string, enum: [not_loaded, loading, ready, unavailable] }
+                  audio_model_state: { type: string, enum: [not_loaded, loading, ready, unavailable] }
+                  ocr_state: { type: string, enum: [ready, unavailable] }
                   llm_configured: { type: boolean }
                   indexed_files: { type: integer }
 
@@ -67,10 +69,12 @@ paths:
                 trace_id: { type: string }
                 options:
                   type: object
-                  description: 切块参数（来自 config.yaml 的 rag 段；缺省用服务端默认值）
+                  description: 切块与解析限制（来自 config.yaml 的 rag / ingest 段；缺省用服务端默认值）
                   properties:
                     chunk_size: { type: integer, default: 512 }
                     chunk_overlap: { type: integer, default: 64 }
+                    max_file_mb: { type: integer, default: 500 }
+                    audio_max_minutes: { type: integer, default: 120 }
                 roots:
                   type: array
                   items:

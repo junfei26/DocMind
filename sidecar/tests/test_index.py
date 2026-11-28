@@ -6,6 +6,8 @@ import json
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from docmind.index.store import IndexStore, JobRegistry, RootSpec, doc_id_for, extract_terms
 from docmind.rag.retriever import Retriever
 
@@ -82,6 +84,22 @@ def test_scan_and_search_returns_citation(tmp_path: Path) -> None:
 
 def test_scan_real_corpus_covers_four_document_types(tmp_path: Path) -> None:
     """P1-1 验收：真实 testdata 语料（pdf/docx/xlsx/pptx + 文本）全部可索引、可引用。"""
+    import os
+
+    from docmind.ingest.audio_model import get_audio_model
+
+    audio = get_audio_model(tmp_path / "data", None)
+    name = audio.model_name()
+    roots = [os.environ["DOCMIND_MODELS_DIR"]] if os.environ.get("DOCMIND_MODELS_DIR") else []
+    has_model = any(
+        (Path(base) / "whisper" / f"ggml-{name}.bin").exists()
+        for base in [*roots, str(tmp_path / "data")]
+    )
+    if not has_model:
+        pytest.skip(
+            f"whisper 模型 ggml-{name}.bin 未下载，音频文件会 failed；先跑 scripts/fetch-models.ps1"
+        )
+
     store = IndexStore(tmp_path / "data")
     try:
         jobs = JobRegistry()
@@ -273,3 +291,47 @@ def test_scan_chunk_options_change_chunk_count(tmp_path: Path) -> None:
         wide_store.close()
 
     assert narrow > wide, f"chunk_size=64 应切出更多块（{narrow} vs {wide}）"
+
+
+def test_scan_injects_cancel_check_and_ingest_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """P1-5 修复：取消检查接 JobRegistry 状态，ingest 限制随 options 进入 IngestContext。"""
+    from docmind.ingest import dispatch
+    from docmind.ingest.blocks import Block
+
+    captured: dict[str, object] = {}
+
+    def fake_parse(path: Path, context: object | None = None) -> list[Block]:
+        captured["context"] = context
+        return [Block(locator="line:1", title_path=path.name, text="hello", start_off=0, end_off=5)]
+
+    monkeypatch.setattr(dispatch, "parse_blocks", fake_parse)
+
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "a.txt").write_text("hello", encoding="utf-8")
+
+    store = IndexStore(tmp_path / "data")
+    jobs = JobRegistry()
+    jobs.create("j-cancel")
+    try:
+        store.scan(
+            [RootSpec(id="r1", path=str(root))],
+            jobs,
+            "j-cancel",
+            max_file_mb=12,
+            audio_max_minutes=34,
+        )
+    finally:
+        store.close()
+
+    context = captured["context"]
+    assert context is not None
+    assert context.max_file_mb == 12
+    assert context.audio_max_minutes == 34
+    assert context.should_cancel is not None
+    assert context.should_cancel() is False, "任务未取消时不应中断"
+
+    jobs.update("j-cancel", state="cancelled")
+    assert context.should_cancel() is True, "任务标记 cancelled 后解析器必须能感知"

@@ -25,9 +25,10 @@ class Encoder:
     """懒加载的嵌入模型；线程安全。"""
 
     def __init__(self, data_dir: Path, logger: logging.Logger) -> None:
+        # DOCMIND_MODELS_DIR 是 models 根（与 whisper 共用），嵌入缓存固定在其 fastembed/ 子目录
         override = os.environ.get("DOCMIND_MODELS_DIR")
         if override:
-            self.cache_dir = override
+            self.cache_dir = str(Path(override) / "fastembed")
         else:
             self.cache_dir = str(data_dir / "models" / "fastembed")
         self._log = logger
