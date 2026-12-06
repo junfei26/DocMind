@@ -444,6 +444,23 @@ try {
         Assert-True ([bool]$naturalImg) 'S-12：自然问句「图片里写了什么」命中 sample.png'
     }
 
+    # S-12 后续：无内容词的总结问句按文件多样性回退
+    $genericResp = Post-Json -Uri "$base/v1/query" -Headers $headers -Body @{
+        question = '这个文件主要讲了什么'
+        root_ids = @('smoke-root')
+        top_k    = 5
+    }
+    $genericCites = @()
+    foreach ($sseLine in ($genericResp.Content -split "`n")) {
+        if ($sseLine -match '^data: (.+)$') {
+            $ev = $Matches[1] | ConvertFrom-Json
+            if ($ev.type -eq 'citations') { $genericCites = @($ev.citations) }
+        }
+    }
+    Assert-True ($genericCites.Count -ge 1) 'S-12b：泛化问句命中至少 1 条引用'
+    $genericFiles = @($genericCites | ForEach-Object { $_.rel_path } | Select-Object -Unique)
+    Assert-True ($genericFiles.Count -ge 2) "S-12b：泛化问句覆盖至少 2 个文件（实际 $($genericFiles.Count)）"
+
     $shutdown = Post-Json -Uri "$base/v1/admin/shutdown" -Headers $headers -Body @{}
     Assert-True ($shutdown.StatusCode -eq 200) 'POST /v1/admin/shutdown 返回 200'
 }
