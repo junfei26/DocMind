@@ -178,9 +178,8 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 | S-9 | ~~文本类当前"每个非空行一块"~~ | 已随 P1-2 结构优先切块关闭（相邻同标题块合并，§7.3） |
 | S-10 | ~~ollama 免 Key 走 M0~~ | 已修（2026-11-27）：llmConfig 以地址+模型为启用条件，TestLLM/llmProbe 对 ollama 免 Key，UI 徽标按 provider 切换 |
 | S-11 | 音频模型档位（tiny/base/small）进设置页 + 下载进度 UI | P2-1 后续单（当前 `DOCMIND_WHISPER_MODEL` 环境变量切换） |
-| S-12 | bigram 检索对自然问句覆盖不足（如「图片里写了什么」被守卫拦截） | 等向量检索/重排改进，见 P1-5 交付说明 |
-| S-13 | `POST /v1/index/compact` 未实现：软删 chunk 占空间 | 需要时再做（P2-2 工作单 §7.2） |
-| S-13 | `POST /v1/index/compact` 未实现，软删的 chunk 会占空间 | P2-2 后续单 |
+| S-12 | ~~bigram 检索对自然问句覆盖不足（如「图片里写了什么」被守卫拦截）~~ | 已解决（2026-12-06）：常规两路为空且问题点名图片/音频时，按模态回退到该模态文件的向量候选（下限 0.2）；`图片里写了什么`→`sample.png`、`音频里说了什么`→`sample.mp3`，无关问题仍 no_hit；smoke 两条断言 + `test_retrieval_modality.py` 覆盖，契约见 AGENTS §7.4 |
+| S-13 | ~~`POST /v1/index/compact` 未实现：软删 chunk 占空间~~ | 已解决（2026-12-06）：实现 `IndexStore.compact()`（清理软删 files/chunks + VACUUM，幂等），新增 `POST /v1/index/compact` 返回 `{chunks_purged, files_purged}`，openapi/单测/HTTP E2E 覆盖（软删 1 文件 → `1/1`，二次调用 `0/0`） |
 
 ---
 
