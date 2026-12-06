@@ -6,6 +6,7 @@
 from .requests import IndexOptions, IndexStartRequest, QueryRequest, RootSpecIn, TraceOnlyRequest
 from .responses import (
     CapabilitiesResponse,
+    CompactResponse,
     HealthResponse,
     IndexStartResponse,
     JobCancelResponse,
@@ -15,6 +16,7 @@ from .responses import (
 
 __all__ = [
     "CapabilitiesResponse",
+    "CompactResponse",
     "HealthResponse",
     "IndexOptions",
     "IndexStartRequest",

@@ -54,3 +54,10 @@ class JobCancelResponse(BaseModel):
 
 class ShutdownResponse(BaseModel):
     status: str = "shutting_down"
+
+
+class CompactResponse(BaseModel):
+    """POST /v1/index/compact 响应（S-13）。"""
+
+    chunks_purged: int
+    files_purged: int

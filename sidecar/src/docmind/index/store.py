@@ -840,12 +840,44 @@ class IndexStore:
             for chunk_id, locator, title_path, text, root_id, rel_path, abs_path in rows
         ]
 
+    def compact(self) -> dict[str, int]:
+        """清理软删的 files/chunks 并 VACUUM（§7.2 / S-13）。幂等，无软删时跳过 VACUUM。"""
+        with self._lock:
+            chunk_ids = [
+                row[0]
+                for row in self._db.execute(
+                    "SELECT chunk_id FROM chunks WHERE deleted_at IS NOT NULL"
+                ).fetchall()
+            ]
+            files_purged = int(
+                self._db.execute(
+                    "SELECT COUNT(*) FROM files WHERE deleted_at IS NOT NULL"
+                ).fetchone()[0]
+            )
+            if not chunk_ids and files_purged == 0:
+                return {"chunks_purged": 0, "files_purged": 0}
+            self._db.execute("BEGIN")
+            try:
+                for cid in chunk_ids:
+                    self._db.execute("DELETE FROM fts_chunks WHERE chunk_id = ?", (cid,))
+                self._delete_doc_vectors(chunk_ids)
+                self._db.execute("DELETE FROM chunks WHERE deleted_at IS NOT NULL")
+                self._db.execute("DELETE FROM files WHERE deleted_at IS NOT NULL")
+                self._db.execute("COMMIT")
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+            self._db.execute("VACUUM")
+        return {"chunks_purged": len(chunk_ids), "files_purged": files_purged}
+
     def stats(self) -> dict[str, int]:
         with self._lock:
             files = self._db.execute(
                 "SELECT COUNT(*) FROM files WHERE deleted_at IS NULL"
             ).fetchone()[0]
-            chunks = self._db.execute("SELECT COUNT(*) FROM chunks").fetchone()[0]
+            chunks = self._db.execute(
+                "SELECT COUNT(*) FROM chunks WHERE deleted_at IS NULL"
+            ).fetchone()[0]
             vectors = 0
             if self.vec_enabled:
                 try:

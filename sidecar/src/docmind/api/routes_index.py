@@ -5,11 +5,13 @@ from __future__ import annotations
 import threading
 
 from fastapi import APIRouter, Request
+from starlette.concurrency import run_in_threadpool
 
 from ..errors import E_JOB_CANCELLED, E_NOT_FOUND, DocMindError
 from ..id_util import new_id
 from ..index.store import RootSpec
 from ..schemas import (
+    CompactResponse,
     IndexOptions,
     IndexStartRequest,
     IndexStartResponse,
@@ -81,6 +83,16 @@ def _run_scan(state: AppState, roots: list[RootSpec], job_id: str, options: Inde
     except Exception:
         state.jobs.update(job_id, state="failed", error="索引过程发生未预期错误")
         state.logger.exception("索引异常", extra={"extra_fields": {"job_id": job_id}})
+
+
+@router.post("/v1/index/compact", response_model=CompactResponse)
+async def compact_index(request: Request, body: TraceOnlyRequest | None = None) -> CompactResponse:
+    """清理软删索引并 VACUUM（S-13）；无软删数据时幂等空操作。"""
+    _ = body  # 允许空体；trace_id 走 X-Trace-Id 头
+    state: AppState = request.app.state.docmind
+    result = await run_in_threadpool(state.index.compact)
+    state.logger.info("索引压缩完成", extra={"extra_fields": result})
+    return CompactResponse(**result)
 
 
 @router.get("/v1/jobs/{job_id}", response_model=JobStatusResponse)

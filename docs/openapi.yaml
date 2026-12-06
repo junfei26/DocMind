@@ -97,6 +97,24 @@ paths:
                   job_id: { type: string }
         '400': { description: 参数非法（E_INPUT_INVALID） }
 
+  /v1/index/compact:
+    post:
+      summary: 清理软删索引并压缩数据库（S-13）
+      description: |
+        删除 files/chunks 中 deleted_at 非空的行（FTS/向量已在软删时清理），随后 VACUUM。
+        无软删数据时为幂等空操作（不执行 VACUUM）。
+      responses:
+        '200':
+          description: 压缩结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [chunks_purged, files_purged]
+                properties:
+                  chunks_purged: { type: integer }
+                  files_purged: { type: integer }
+
   /v1/jobs/{job_id}:
     get:
       summary: 查询索引任务
