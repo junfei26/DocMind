@@ -391,6 +391,22 @@ try {
         if ($audioCite) {
             Assert-True ($audioCite.locator -match '^t\d\d:\d\d:\d\d\.\d{3}-') "P1-5：音频 locator 形状（$($audioCite.locator)）"
         }
+
+        # S-12：自然问句没有可检索关键词时，按模态回退到音频文件
+        $audioNatural = Post-Json -Uri "$base/v1/query" -Headers $headers -Body @{
+            question = '音频里说了什么'
+            root_ids = @('smoke-root')
+            top_k    = 5
+        }
+        $naturalCites = @()
+        foreach ($sseLine in ($audioNatural.Content -split "`n")) {
+            if ($sseLine -match '^data: (.+)$') {
+                $ev = $Matches[1] | ConvertFrom-Json
+                if ($ev.type -eq 'citations') { $naturalCites = @($ev.citations) }
+            }
+        }
+        $naturalAudio = $naturalCites | Where-Object { $_.rel_path -like '*.mp3' } | Select-Object -First 1
+        Assert-True ([bool]$naturalAudio) 'S-12：自然问句「音频里说了什么」命中 sample.mp3'
     }
     if (-not $script:skipImage -and $caps.ocr_state -eq 'ready') {
         $imgResp = Post-Json -Uri "$base/v1/query" -Headers $headers -Body @{
@@ -410,6 +426,22 @@ try {
         if ($imgCite) {
             Assert-True ($imgCite.locator -eq 'page:1') "P1-5：图片 locator（$($imgCite.locator)）"
         }
+
+        # S-12：自然问句没有可检索关键词时，按模态回退到图片文件
+        $imgNatural = Post-Json -Uri "$base/v1/query" -Headers $headers -Body @{
+            question = '图片里写了什么'
+            root_ids = @('smoke-root')
+            top_k    = 5
+        }
+        $imgNaturalCites = @()
+        foreach ($sseLine in ($imgNatural.Content -split "`n")) {
+            if ($sseLine -match '^data: (.+)$') {
+                $ev = $Matches[1] | ConvertFrom-Json
+                if ($ev.type -eq 'citations') { $imgNaturalCites = @($ev.citations) }
+            }
+        }
+        $naturalImg = $imgNaturalCites | Where-Object { $_.rel_path -like '*.png' } | Select-Object -First 1
+        Assert-True ([bool]$naturalImg) 'S-12：自然问句「图片里写了什么」命中 sample.png'
     }
 
     $shutdown = Post-Json -Uri "$base/v1/admin/shutdown" -Headers $headers -Body @{}
