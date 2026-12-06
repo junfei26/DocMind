@@ -85,7 +85,7 @@ func (s *Sessions) ListSessions(limit int) ([]model.Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("列出会话: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	out := []model.Session{}
 	for rows.Next() {
@@ -234,7 +234,7 @@ func (s *Sessions) ListMessages(sessionID string, limit int) ([]model.Message, e
 	if err != nil {
 		return nil, fmt.Errorf("列出消息: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	reversed := []model.Message{}
 	for rows.Next() {

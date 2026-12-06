@@ -88,7 +88,7 @@ func (r *Roots) List() []model.Root {
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	out := []model.Root{}
 	for rows.Next() {
@@ -119,7 +119,7 @@ func (r *Roots) Paths() []string {
 	if err != nil {
 		return nil
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	out := []string{}
 	for rows.Next() {

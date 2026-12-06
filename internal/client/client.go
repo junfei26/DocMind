@@ -86,7 +86,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any, traceID 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp, nil
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	var env envelope
 	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&env)
@@ -114,7 +114,7 @@ func (c *Client) Health(ctx context.Context, traceID string) (model.Health, erro
 	if err != nil {
 		return model.Health{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return decode[model.Health](resp.Body)
 }
 
@@ -124,7 +124,7 @@ func (c *Client) Capabilities(ctx context.Context, traceID string) (model.Capabi
 	if err != nil {
 		return model.Capabilities{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return decode[model.Capabilities](resp.Body)
 }
 
@@ -143,7 +143,7 @@ func (c *Client) StartIndex(ctx context.Context, traceID string, roots []model.R
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	out, err := decode[struct {
 		JobID string `json:"job_id"`
 	}](resp.Body)
@@ -159,7 +159,7 @@ func (c *Client) Job(ctx context.Context, traceID, jobID string) (model.Job, err
 	if err != nil {
 		return model.Job{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	return decode[model.Job](resp.Body)
 }
 
@@ -189,7 +189,7 @@ func (c *Client) Query(ctx context.Context, traceID string, req model.QueryReque
 		}
 		return apperr.Wrap(err, apperr.CodeSidecarDown, "引擎不可用", apperr.Retry())
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		var env envelope
@@ -237,7 +237,7 @@ func (c *Client) CancelJob(ctx context.Context, traceID, jobID string) (string, 
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	out, err := decode[struct {
 		JobID string `json:"job_id"`
 		State string `json:"state"`
@@ -254,7 +254,7 @@ func (c *Client) Shutdown(ctx context.Context, traceID string) error {
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
 }

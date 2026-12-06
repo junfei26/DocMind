@@ -34,7 +34,6 @@ type App struct {
 	dataDir    string
 	rootsDB    *sql.DB
 	roots      *store.Roots
-	sessions   *store.Sessions
 	sup        *sidecar.Supervisor
 	bind       *binding.Binding
 	lifeCtx    context.Context

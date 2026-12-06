@@ -50,7 +50,7 @@ func (j *jobObject) Assign(p *os.Process) error {
 	if err != nil {
 		return err
 	}
-	defer windows.CloseHandle(h)
+	defer func() { _ = windows.CloseHandle(h) }()
 	return windows.AssignProcessToJobObject(j.h, h)
 }
 
