@@ -22,8 +22,16 @@ function Test-UvAudit {
     }
     Write-Host '=== uv audit --no-dev' -ForegroundColor Cyan
     Push-Location (Join-Path $root 'sidecar')
-    uv audit --no-dev
-    $code = $LASTEXITCODE
+    # osv.dev 偶发连接超时：重试一次，漏洞命中仍会在第二次后失败
+    for ($i = 1; $i -le 2; $i++) {
+        uv audit --no-dev
+        $code = $LASTEXITCODE
+        if ($code -eq 0) { break }
+        if ($i -lt 2) {
+            Write-Host 'uv audit 失败，3 秒后重试…' -ForegroundColor Yellow
+            Start-Sleep -Seconds 3
+        }
+    }
     Pop-Location
     if ($code -ne 0) {
         Write-Host 'uv audit 命中漏洞：升级依赖，或在 backlog 登记豁免（CVE 编号+理由）后用 --ignore-vuln 精确豁免' -ForegroundColor Yellow
