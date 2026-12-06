@@ -25,5 +25,9 @@ $env:PYTHONPATH = Join-Path $root 'sidecar\src'
 $env:PYTHONUTF8 = '1'
 $env:PYTHONIOENCODING = 'utf-8'
 $env:CGO_ENABLED = '0'
+# 本地/CI 安装的 Go 工具（golangci-lint、govulncheck）走仓库 GOPATH，避免写用户目录；
+# golangci-lint 默认缓存到 %LOCALAPPDATA%，受限 ACL 下会初始化失败，这里指到仓库内。
+$env:PATH = "$env:GOPATH\bin;$env:PATH"
+$env:GOLANGCI_LINT_CACHE = Join-Path $root '.cache\golangci-lint'
 
-New-Item -ItemType Directory -Force -Path $env:GOPATH, $env:GOCACHE, $env:GOMODCACHE, $env:GOTMPDIR, $env:npm_config_cache, $env:UV_CACHE_DIR, $env:TMP | Out-Null
+New-Item -ItemType Directory -Force -Path $env:GOPATH, $env:GOCACHE, $env:GOMODCACHE, $env:GOTMPDIR, $env:npm_config_cache, $env:UV_CACHE_DIR, $env:TMP, $env:GOLANGCI_LINT_CACHE | Out-Null

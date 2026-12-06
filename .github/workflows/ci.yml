@@ -50,6 +50,12 @@ jobs:
           "$(go env GOPATH)\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
         shell: pwsh
 
+      - name: Install lint/audit tools
+        run: |
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+        shell: pwsh
+
       - name: Cache repo caches
         uses: actions/cache@v4
         with:

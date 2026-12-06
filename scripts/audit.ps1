@@ -1,10 +1,13 @@
 ﻿#!/usr/bin/env pwsh
-# 依赖审计：有工具就跑，没有就跳过并说明（AGENTS.md §9.2-17）。
-# P2-4 起 Python 段用 `uv audit --no-dev`（仅生产依赖；pip-audit 因 ACL/挂起问题移除，见工作单 P2-4 §0.3）。
+# 依赖审计：Python（uv audit）/ Go（govulncheck）/ 前端（npm audit 生产依赖）。
+# P2-4 起 Python 段用 `uv audit --no-dev`（pip-audit 因 ACL/挂起问题移除）。
+# 前端用官方 registry：国内镜像（npmmirror）未实现 npm audit 的 security endpoint。
 [CmdletBinding()]
 param(
     # 只跑 Python 段并按其结果退出（供 verify.ps1 的 'python: uv audit' 步骤复用）
-    [switch]$PythonOnly
+    [switch]$PythonOnly,
+    # 只跑前端段并按其结果退出（供 verify.ps1 的 'frontend: npm audit' 步骤复用）
+    [switch]$NodeOnly
 )
 
 $ErrorActionPreference = 'Continue'
@@ -12,10 +15,11 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 . (Join-Path $PSScriptRoot 'env.ps1')
 
-$failed = 0
-
-# ---- Python（uv audit，需要 uv >= 0.13；experimental，stderr 有 warning 属预期） ----
-if (Get-Command uv -ErrorAction SilentlyContinue) {
+function Test-UvAudit {
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+        Write-Host '[SKIP] uv 未安装，无法执行 Python 依赖审计' -ForegroundColor Yellow
+        return $true
+    }
     Write-Host '=== uv audit --no-dev' -ForegroundColor Cyan
     Push-Location (Join-Path $root 'sidecar')
     uv audit --no-dev
@@ -23,31 +27,55 @@ if (Get-Command uv -ErrorAction SilentlyContinue) {
     Pop-Location
     if ($code -ne 0) {
         Write-Host 'uv audit 命中漏洞：升级依赖，或在 backlog 登记豁免（CVE 编号+理由）后用 --ignore-vuln 精确豁免' -ForegroundColor Yellow
-        $failed++
+        return $false
     }
+    return $true
 }
-else {
-    Write-Host '[SKIP] uv 未安装，无法执行 Python 依赖审计' -ForegroundColor Yellow
+
+function Test-Govulncheck {
+    if (-not (Get-Command govulncheck -ErrorAction SilentlyContinue)) {
+        Write-Host '[SKIP] govulncheck 未安装：go install golang.org/x/vuln/cmd/govulncheck@v1.10.0' -ForegroundColor Yellow
+        return $true
+    }
+    Write-Host '=== govulncheck' -ForegroundColor Cyan
+    govulncheck ./...
+    return $LASTEXITCODE -eq 0
+}
+
+function Test-NpmAudit {
+    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+        Write-Host '[SKIP] npm 未安装，无法执行前端依赖审计' -ForegroundColor Yellow
+        return $true
+    }
+    Write-Host '=== npm audit --omit=dev（官方 registry）' -ForegroundColor Cyan
+    Push-Location (Join-Path $root 'frontend')
+    npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org
+    $code = $LASTEXITCODE
+    Pop-Location
+    if ($code -ne 0) {
+        Write-Host 'npm audit 命中 HIGH/CRITICAL：升级依赖或登记豁免；devDependencies 不阻塞发布' -ForegroundColor Yellow
+        return $false
+    }
+    return $true
 }
 
 if ($PythonOnly) {
-    if ($failed -gt 0) { exit 1 }
+    if (-not (Test-UvAudit)) { exit 1 }
     Write-Host 'AUDIT OK（Python 段）' -ForegroundColor Green
     exit 0
 }
 
-# ---- Go / 前端 ----
-if (Get-Command govulncheck -ErrorAction SilentlyContinue) {
-    Write-Host '=== govulncheck' -ForegroundColor Cyan
-    govulncheck ./...
-    if ($LASTEXITCODE -ne 0) { $failed++ }
-}
-else {
-    Write-Host '[SKIP] govulncheck 未安装：go install golang.org/x/vuln/cmd/govulncheck@latest' -ForegroundColor Yellow
+if ($NodeOnly) {
+    if (-not (Test-NpmAudit)) { exit 1 }
+    Write-Host 'AUDIT OK（前端段）' -ForegroundColor Green
+    exit 0
 }
 
-Write-Host '[SKIP] npm audit：M1 在 CI 中执行（需要完整依赖树）' -ForegroundColor Yellow
+$ok = $true
+if (-not (Test-UvAudit)) { $ok = $false }
+if (-not (Test-Govulncheck)) { $ok = $false }
+if (-not (Test-NpmAudit)) { $ok = $false }
 
-if ($failed -gt 0) { exit 1 }
-Write-Host 'AUDIT OK（含跳过项）' -ForegroundColor Green
+if (-not $ok) { exit 1 }
+Write-Host 'AUDIT OK' -ForegroundColor Green
 exit 0

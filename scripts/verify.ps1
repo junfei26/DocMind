@@ -195,11 +195,17 @@ else {
 }
 if ($SkipAudit) {
     Skip-Step 'python: uv audit' '本地离线（-SkipAudit）'
+    Skip-Step 'frontend: npm audit' '本地离线（-SkipAudit）'
 }
 else {
     Invoke-Step 'python: uv audit' { & (Join-Path $PSScriptRoot 'audit.ps1') -PythonOnly }
+    if (Test-Tool 'npm') {
+        Invoke-Step 'frontend: npm audit' { & (Join-Path $PSScriptRoot 'audit.ps1') -NodeOnly }
+    }
+    else {
+        Skip-Step 'frontend: npm audit' '未安装 npm'
+    }
 }
-Skip-Step 'pnpm audit' '当前使用 npm，M1 切换 pnpm 后纳入'
 
 # ---- 收尾：恢复 dev 依赖 --------------------------------------------------
 # 打包步骤用 --extra build 会剪掉 dev extra；恢复它，避免门禁跑完后
