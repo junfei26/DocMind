@@ -1,12 +1,12 @@
 ﻿#!/usr/bin/env pwsh
-# 依赖审计：Python（uv audit）/ Go（govulncheck）/ 前端（npm audit 生产依赖）。
+# 依赖审计：Python（uv audit）/ Go（govulncheck）/ 前端（pnpm audit 生产依赖）。
 # P2-4 起 Python 段用 `uv audit --no-dev`（pip-audit 因 ACL/挂起问题移除）。
-# 前端用官方 registry：国内镜像（npmmirror）未实现 npm audit 的 security endpoint。
+# 前端用官方 registry：国内镜像（npmmirror）未实现 audit 的 security endpoint。
 [CmdletBinding()]
 param(
     # 只跑 Python 段并按其结果退出（供 verify.ps1 的 'python: uv audit' 步骤复用）
     [switch]$PythonOnly,
-    # 只跑前端段并按其结果退出（供 verify.ps1 的 'frontend: npm audit' 步骤复用）
+    # 只跑前端段并按其结果退出（供 verify.ps1 的 'frontend: pnpm audit' 步骤复用）
     [switch]$NodeOnly
 )
 
@@ -50,18 +50,21 @@ function Test-Govulncheck {
     return $LASTEXITCODE -eq 0
 }
 
-function Test-NpmAudit {
-    if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
-        Write-Host '[SKIP] npm 未安装，无法执行前端依赖审计' -ForegroundColor Yellow
+function Test-PnpmAudit {
+    if (-not (Get-Command pnpm -ErrorAction SilentlyContinue)) {
+        Write-Host '[SKIP] pnpm 未安装，无法执行前端依赖审计' -ForegroundColor Yellow
         return $true
     }
-    Write-Host '=== npm audit --omit=dev（官方 registry）' -ForegroundColor Cyan
+    Write-Host '=== pnpm audit --prod（官方 registry）' -ForegroundColor Cyan
     Push-Location (Join-Path $root 'frontend')
-    npm audit --omit=dev --audit-level=high --registry=https://registry.npmjs.org
+    $oldRegistry = $env:npm_config_registry
+    $env:npm_config_registry = 'https://registry.npmjs.org'
+    pnpm audit --prod --audit-level=high
     $code = $LASTEXITCODE
+    $env:npm_config_registry = $oldRegistry
     Pop-Location
     if ($code -ne 0) {
-        Write-Host 'npm audit 命中 HIGH/CRITICAL：升级依赖或登记豁免；devDependencies 不阻塞发布' -ForegroundColor Yellow
+        Write-Host 'pnpm audit 命中 HIGH/CRITICAL：升级依赖或登记豁免；devDependencies 不阻塞发布' -ForegroundColor Yellow
         return $false
     }
     return $true
@@ -74,7 +77,7 @@ if ($PythonOnly) {
 }
 
 if ($NodeOnly) {
-    if (-not (Test-NpmAudit)) { exit 1 }
+    if (-not (Test-PnpmAudit)) { exit 1 }
     Write-Host 'AUDIT OK（前端段）' -ForegroundColor Green
     exit 0
 }
@@ -82,7 +85,7 @@ if ($NodeOnly) {
 $ok = $true
 if (-not (Test-UvAudit)) { $ok = $false }
 if (-not (Test-Govulncheck)) { $ok = $false }
-if (-not (Test-NpmAudit)) { $ok = $false }
+if (-not (Test-PnpmAudit)) { $ok = $false }
 
 if (-not $ok) { exit 1 }
 Write-Host 'AUDIT OK' -ForegroundColor Green

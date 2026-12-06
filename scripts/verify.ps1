@@ -66,37 +66,17 @@ else {
 Invoke-Step 'go test ./...' { go test ./... -count=1 }
 
 # ---- P3 前端 --------------------------------------------------------------
-if (Test-Tool 'npm') {
-    Invoke-Step 'frontend: npm install' {
-        Push-Location (Join-Path $root 'frontend')
-        npm install --no-audit --no-fund
-        Pop-Location
-    }
-    Invoke-Step 'frontend: typecheck (vue-tsc)' {
-        Push-Location (Join-Path $root 'frontend')
-        npm run typecheck
-        Pop-Location
-    }
+if (Test-Tool 'pnpm') {
+    Invoke-Step 'frontend: pnpm install' { pnpm -C frontend install --frozen-lockfile }
+    Invoke-Step 'frontend: typecheck (vue-tsc)' { pnpm -C frontend run typecheck }
     if (-not $SkipNodeBuild) {
-        Invoke-Step 'frontend: build (vite)' {
-            Push-Location (Join-Path $root 'frontend')
-            npm run build
-            Pop-Location
-        }
+        Invoke-Step 'frontend: build (vite)' { pnpm -C frontend run build }
     }
-    Invoke-Step 'frontend: eslint' {
-        Push-Location (Join-Path $root 'frontend')
-        npm run lint
-        Pop-Location
-    }
-    Invoke-Step 'frontend: vitest' {
-        Push-Location (Join-Path $root 'frontend')
-        npm run test
-        Pop-Location
-    }
+    Invoke-Step 'frontend: eslint' { pnpm -C frontend run lint }
+    Invoke-Step 'frontend: vitest' { pnpm -C frontend run test }
 }
 else {
-    Skip-Step 'frontend' '未安装 npm'
+    Skip-Step 'frontend' '未安装 pnpm'
 }
 
 # ---- P2 引擎 --------------------------------------------------------------
@@ -195,15 +175,15 @@ else {
 }
 if ($SkipAudit) {
     Skip-Step 'python: uv audit' '本地离线（-SkipAudit）'
-    Skip-Step 'frontend: npm audit' '本地离线（-SkipAudit）'
+    Skip-Step 'frontend: pnpm audit' '本地离线（-SkipAudit）'
 }
 else {
     Invoke-Step 'python: uv audit' { & (Join-Path $PSScriptRoot 'audit.ps1') -PythonOnly }
-    if (Test-Tool 'npm') {
-        Invoke-Step 'frontend: npm audit' { & (Join-Path $PSScriptRoot 'audit.ps1') -NodeOnly }
+    if (Test-Tool 'pnpm') {
+        Invoke-Step 'frontend: pnpm audit' { & (Join-Path $PSScriptRoot 'audit.ps1') -NodeOnly }
     }
     else {
-        Skip-Step 'frontend: npm audit' '未安装 npm'
+        Skip-Step 'frontend: pnpm audit' '未安装 pnpm'
     }
 }
 

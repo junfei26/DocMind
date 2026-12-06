@@ -32,11 +32,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.9
+          run_install: false
+
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
 
       - uses: astral-sh/setup-uv@v6
         with:
@@ -63,10 +68,10 @@ jobs:
             .cache/models
             .cache/uv
             .cache/uv-python
-            .cache/npm
+            .cache/pnpm-store
             .cache/gomod
             .cache/go-build
-          key: docmind-cache-${{ runner.os }}-${{ hashFiles('go.sum', 'frontend/package-lock.json', 'sidecar/uv.lock', 'scripts/fetch-models.ps1') }}
+          key: docmind-cache-${{ runner.os }}-${{ hashFiles('go.sum', 'frontend/pnpm-lock.yaml', 'sidecar/uv.lock', 'scripts/fetch-models.ps1') }}
           restore-keys: docmind-cache-${{ runner.os }}-
 
       # 先 sync（fetch-models 优先用 sidecar/.venv），再下载模型
