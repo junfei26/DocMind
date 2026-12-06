@@ -170,9 +170,9 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 | S-1 | 契约写 pnpm，M0 实际用 npm | `AGENTS.md §2.1`（已标注，M1 统一） |
 | S-2 | ~~`docs/db-schema.md` 仍是规划态~~ | 已随 P0-2 更新为落地态（2026-11-24） |
 | S-3 | ~~纯文本的 `locator` 用了 `line:N`，契约 §7.3 未定义~~ | 已随 P1-1 登记进 §7.3（含 Word→para:N 理由，2026-11-24） |
-| S-4 | `GetDiagnostics` / `E_NOT_IMPLEMENTED` 未纳入 §11-A 全部条目 | 定稿时补齐 |
+| S-4 | ~~`GetDiagnostics` / `E_NOT_IMPLEMENTED` 未纳入 §11-A 全部条目~~ | 已关闭（2026-12-06）：代码中已无 `GetDiagnostics`；`E_NOT_IMPLEMENTED` 仅作为保留错误码，§11-A 无需补齐 |
 | S-5 | smoke Phase A 在受限沙箱会 SKIP | 保留（属预期），在 PR 里说明 |
-| S-6 | 前端 `M0` 徽标文案硬编码在 locales 里，接 LLM 后要删 | `locales/zh-CN.ts` |
+| S-6 | ~~前端 `M0` 徽标文案硬编码在 locales 里，接 LLM 后要删~~ | 已修（2026-12-06）：改为 `localSummaryBadge`「本地检索摘要（未配置大模型）」，不再出现 M0 字样 |
 | S-7 | `.gitattributes` 只加了二进制规则（PDF/Office/图片），脚本与文本的换行策略仍未统一 | 初始化时补 |
 | S-8 | ~~中文 PDF 无样本：CJK 文本提取（ToUnicode）未验证，核心场景有盲区~~ | 已补 `testdata/docs/采购合同-中文.pdf`（非嵌入 Identity-H CIDFontType2 + 非平凡 ToUnicode CMap，纯标准库生成，可用 `python testdata/make-fixtures.py` 重建）；`test_cn_pdf_extracts_chinese_via_tounicode` 覆盖 pdfplumber 路径、`test_cn_pdf_pypdf_fallback_also_decodes_chinese` 覆盖 pypdf 回退路径，两条都断言中文原文且不得出现 `(cid:`（2026-11-24） |
 | S-9 | ~~文本类当前"每个非空行一块"~~ | 已随 P1-2 结构优先切块关闭（相邻同标题块合并，§7.3） |
