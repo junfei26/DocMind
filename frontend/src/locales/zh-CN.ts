@@ -54,7 +54,7 @@ export const t = {
   stop: '停止',
   thinking: '正在检索并整理…',
   noHit: '未在所选文件中找到相关内容。',
-  m0Badge: 'M0 · 本地检索摘要（尚未接入大模型）',
+  localSummaryBadge: '本地检索摘要（未配置大模型）',
   citationsTitle: '参考出处',
   locate: '定位',
   open: '打开',

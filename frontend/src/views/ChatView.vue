@@ -66,7 +66,7 @@ function cancel(): void {
           />
         </div>
 
-        <p v-if="message.state === 'done' && message.m0" class="dm-msg__badge">{{ t.m0Badge }}</p>
+        <p v-if="message.state === 'done' && message.m0" class="dm-msg__badge">{{ t.localSummaryBadge }}</p>
         <p v-if="message.state === 'done' && message.noHit" class="dm-msg__nohit">{{ t.noHit }}</p>
       </article>
     </div>
