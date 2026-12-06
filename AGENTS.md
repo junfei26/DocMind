@@ -614,7 +614,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 | 14 | P2 打包 | `powershell -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1` | 产出 `build/bin/sidecar/docmind-sidecar.exe`，冷启动 ≤ 3s |
 | 15 | P1 打包 | `wails build -clean -platform windows/amd64` | 产出 `build/bin/DocMind.exe` |
 | 16 | 端到端冒烟 | `powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1` | 见 §9.3 断言全通过 |
-| 17 | 依赖审计 | `powershell -ExecutionPolicy Bypass -File scripts/audit.ps1`；Python 段为 `uv audit --no-dev`（仅生产依赖） | 无 HIGH/CRITICAL；CVE 有豁免记录（`--ignore-vuln` 精确豁免 + backlog 登记，禁止 `--ignore` 全量放行） |
+| 17 | 依赖审计 | `powershell -ExecutionPolicy Bypass -File scripts/audit.ps1`；Python 段为 `uv audit --no-dev`（仅生产依赖），Go 段 `govulncheck`，前端段 `npm audit --omit=dev --audit-level=high`（官方 registry；镜像未实现 security endpoint） | 无 HIGH/CRITICAL；CVE 有豁免记录（`--ignore-vuln` 精确豁免 + backlog 登记，禁止 `--ignore` 全量放行） |
 | 18 | 一键门禁 | `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` | 1–17 全绿，末尾打印 `VERIFY OK` |
 
 > **Windows PowerShell 5.1 注意**（本机实测）：
@@ -651,7 +651,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 ### 9.5 CI（P2-5 起，`.github/workflows/ci.yml`）
 
 - **触发**：push 到 `main`、PR、手动 dispatch；`concurrency` 按 ref 取消旧 run；权限仅 `contents: read`。
-- **windows-verify**（`windows-latest`，40 分钟上限）：完整执行 §9.2 第 1–18 步（即 `scripts/verify.ps1`），成功后上传 `DocMind.exe + sidecar onedir` 构件（保留 7 天）；预装 wails CLI v2.17.1（与 `go.mod` 一致）、uv 0.13.9、Python 3.11、Node 24；whisper `base` 模型与 `.cache` 下 go/npm/uv 缓存走 Actions cache（键含 `go.sum` / `frontend/package-lock.json` / `sidecar/uv.lock` / `fetch-models.ps1` 哈希）。
+- **windows-verify**（`windows-latest`，40 分钟上限）：完整执行 §9.2 第 1–18 步（即 `scripts/verify.ps1`），成功后上传 `DocMind.exe + sidecar onedir` 构件（保留 7 天）；预装 wails CLI v2.17.1（与 `go.mod` 一致）、golangci-lint **v2.15.0**、govulncheck **v1.10.0**、uv 0.13.9、Python 3.11、Node 24；whisper `base` 模型与 `.cache` 下 go/npm/uv 缓存走 Actions cache（键含 `go.sum` / `frontend/package-lock.json` / `sidecar/uv.lock` / `fetch-models.ps1` 哈希）。
 - **go-race**（`ubuntu-latest`，15 分钟上限）：先跑 `scripts/ensure-frontend-dist.ps1`（`go:embed` 需要非空 dist），再 `CGO_ENABLED=1 go test ./... -race -count=1`。本机 `CGO_ENABLED=0` 跑不了 `-race`（ADR 0001），**CI 是唯一的 race 证据来源**；`internal/sidecar` 引擎集成测试在无 venv/python+fastapi 时自动 SKIP。
 - **能力边界（CI 绿 ≠ 全部覆盖，不得作为"已验证"依据）**：
   - P1-5 **图片 OCR 不在 CI 覆盖**：runner 不保证中文 OCR 语言包，CI 设 `DOCMIND_SMOKE_SKIP_IMAGE=1`（smoke 用不含 `sample.png` 的临时语料建索引并跳过图片断言；`sidecar/tests/test_image.py` 的 OCR 用例也据此整体 SKIP）；本机门禁仍完整覆盖。
