@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { api } from '../api/binding'
+import { toAppError } from '../api/errors'
 import { t } from '../locales/zh-CN'
 import { useAppStore } from '../stores/app.store'
 import { useSettingsStore } from '../stores/settings.store'
+import type { AudioModelStatus } from '../types/models'
 
 const app = useAppStore()
 const settings = useSettingsStore()
@@ -14,15 +17,130 @@ const keyHighlight = ref(false)
 // S-10：provider=ollama 本地模型无需 Key，Key 行整体替换为"无需"徽标
 const usesApiKey = computed(() => settings.llm.provider !== 'ollama')
 
+// S-11：音频模型状态与下载轮询
+const audioStatus = ref<AudioModelStatus | null>(null)
+const audioStatusError = ref('')
+const audioDownloading = ref(false)
+let audioTimer: number | undefined
+
+const audioStatusText = computed(() => {
+  switch (audioStatus.value?.state) {
+    case 'ready':
+      return t.audioReady
+    case 'downloaded':
+      return t.audioDownloaded
+    case 'downloading':
+      return t.audioDownloading
+    case 'error':
+      return t.audioError
+    default:
+      return t.audioNotDownloaded
+  }
+})
+
+const audioBadgeClass = computed(() => {
+  switch (audioStatus.value?.state) {
+    case 'ready':
+    case 'downloaded':
+      return 'dm-badge--ok'
+    case 'downloading':
+    case 'error':
+      return 'dm-badge--warn'
+    default:
+      return 'dm-badge--muted'
+  }
+})
+
+function formatBytes(n: number): string {
+  if (!n) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = n
+  let idx = 0
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024
+    idx += 1
+  }
+  return `${idx === 0 ? value : value.toFixed(1)} ${units[idx]}`
+}
+
+const audioProgressText = computed(() => {
+  const status = audioStatus.value
+  if (!status) return ''
+  return t.audioDownloadProgress(formatBytes(status.done), formatBytes(status.total))
+})
+
+async function refreshAudioStatus(): Promise<void> {
+  try {
+    audioStatus.value = await api.getAudioModelStatus(settings.audio.model)
+    audioStatusError.value = ''
+  } catch (e) {
+    audioStatusError.value = toAppError(e).message
+  }
+}
+
+function stopAudioPoll(): void {
+  if (audioTimer !== undefined) {
+    window.clearInterval(audioTimer)
+    audioTimer = undefined
+  }
+}
+
+function scheduleAudioPoll(): void {
+  stopAudioPoll()
+  audioTimer = window.setInterval(async () => {
+    try {
+      const next = await api.getAudioModelStatus(settings.audio.model)
+      audioStatus.value = next
+      if (next.state !== 'downloading') {
+        stopAudioPoll()
+        audioDownloading.value = false
+      }
+    } catch (e) {
+      stopAudioPoll()
+      audioDownloading.value = false
+      audioStatusError.value = toAppError(e).message
+    }
+  }, 800)
+}
+
+async function downloadAudioModel(): Promise<void> {
+  if (audioDownloading.value) return
+  audioDownloading.value = true
+  audioStatusError.value = ''
+  try {
+    audioStatus.value = await api.downloadAudioModel(settings.audio.model)
+    scheduleAudioPoll()
+  } catch (e) {
+    audioDownloading.value = false
+    audioStatusError.value = toAppError(e).message
+  }
+}
+
 onMounted(() => {
   void settings.load()
+  void refreshAudioStatus()
 })
+
+onUnmounted(stopAudioPoll)
 
 // 工作单 §4.3-1：进入设置页时 getSettings()（v-show 常驻，进入时重读）
 watch(
   () => app.view,
   (view) => {
-    if (view === 'settings') void settings.load()
+    if (view === 'settings') {
+      void settings.load()
+      void refreshAudioStatus()
+    }
+  }
+)
+
+// 切换档位时刷新该档位的下载状态
+watch(
+  () => settings.audio.model,
+  () => {
+    stopAudioPoll()
+    audioDownloading.value = false
+    void refreshAudioStatus()
   }
 )
 
@@ -311,6 +429,40 @@ function backToChat(): void {
         <div class="dm-field">
           <span class="dm-field__label">{{ t.ragSection }} · rerank</span>
           <span class="dm-badge dm-badge--muted">{{ t.rerankUnsupported }}</span>
+        </div>
+      </section>
+
+      <section class="dm-card">
+        <h2 class="dm-card__title">{{ t.audioSection }}</h2>
+
+        <div class="dm-field">
+          <label class="dm-field__label" for="settings-audio-model">{{ t.audioModel }}</label>
+          <select id="settings-audio-model" v-model="settings.audio.model" class="dm-field__input">
+            <option value="tiny">{{ t.audioTiny }}</option>
+            <option value="base">{{ t.audioBase }}</option>
+            <option value="small">{{ t.audioSmall }}</option>
+          </select>
+          <p class="dm-field__note">{{ t.audioModelHint }}</p>
+        </div>
+
+        <div class="dm-field">
+          <span class="dm-field__label">{{ t.audioModelStatus }}</span>
+          <div class="dm-keyrow">
+            <span class="dm-badge" :class="audioBadgeClass">{{ audioStatusText }}</span>
+            <button
+              v-if="audioStatus?.state === 'not_downloaded' || audioStatus?.state === 'error'"
+              type="button"
+              class="dm-btn dm-btn--ghost"
+              :disabled="audioDownloading"
+              @click="downloadAudioModel"
+            >
+              {{ audioDownloading ? t.audioDownloading : t.downloadAudioModel }}
+            </button>
+          </div>
+          <p v-if="audioStatus?.state === 'downloading'" class="dm-field__note">
+            {{ audioProgressText }}
+          </p>
+          <p v-if="audioStatusError" class="dm-field__error">{{ audioStatusError }}</p>
         </div>
       </section>
     </div>

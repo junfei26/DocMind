@@ -26,8 +26,16 @@ export function DeleteSession(arg1) {
   return window['go']['binding']['Binding']['DeleteSession'](arg1);
 }
 
+export function DownloadAudioModel(arg1) {
+  return window['go']['binding']['Binding']['DownloadAudioModel'](arg1);
+}
+
 export function GetAppInfo() {
   return window['go']['binding']['Binding']['GetAppInfo']();
+}
+
+export function GetAudioModelStatus(arg1) {
+  return window['go']['binding']['Binding']['GetAudioModelStatus'](arg1);
 }
 
 export function GetDiagnostics() {

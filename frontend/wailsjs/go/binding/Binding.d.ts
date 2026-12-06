@@ -16,7 +16,11 @@ export function CreateSession():Promise<model.Session>;
 
 export function DeleteSession(arg1:string):Promise<void>;
 
+export function DownloadAudioModel(arg1:string):Promise<model.AudioModelStatus>;
+
 export function GetAppInfo():Promise<binding.AppInfo>;
+
+export function GetAudioModelStatus(arg1:string):Promise<model.AudioModelStatus>;
 
 export function GetDiagnostics():Promise<binding.Diagnostics>;
 

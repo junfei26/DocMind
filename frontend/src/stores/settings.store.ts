@@ -4,7 +4,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { api } from '../api/binding'
 import { toAppError } from '../api/errors'
-import type { AppError, LLMSettings, RAGSettings, Settings } from '../types/models'
+import type { AppError, AudioSettings, LLMSettings, RAGSettings, Settings } from '../types/models'
 import { t } from '../locales/zh-CN'
 
 function defaultLLM(): LLMSettings {
@@ -29,6 +29,10 @@ function defaultRAG(): RAGSettings {
   }
 }
 
+function defaultAudio(): AudioSettings {
+  return { model: 'base' }
+}
+
 // number 输入框被清空时 v-model.number 会给出空串，统一按 NaN 处理
 function num(value: unknown): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value
@@ -40,7 +44,11 @@ function num(value: unknown): number {
 }
 
 // 字段校验（工作单 P2-1 §3.3）：返回 字段名 → 用户可读错误（locales 键渲染）
-function validate(llm: LLMSettings, rag: RAGSettings): Record<string, string> {
+function validate(
+  llm: LLMSettings,
+  rag: RAGSettings,
+  audio: AudioSettings
+): Record<string, string> {
   const errors: Record<string, string> = {}
 
   const base = llm.base_url.trim().replace(/\/+$/, '')
@@ -80,12 +88,16 @@ function validate(llm: LLMSettings, rag: RAGSettings): Record<string, string> {
   if (Number.isNaN(contextTokens) || contextTokens < 256 || contextTokens > 32000) {
     errors.max_context_tokens = t.invalidRange(256, 32000)
   }
+  if (!['tiny', 'base', 'small'].includes(audio.model)) {
+    errors.audio_model = t.invalidAudioModel
+  }
   return errors
 }
 
 export const useSettingsStore = defineStore('settings', () => {
   const llm = ref<LLMSettings>(defaultLLM())
   const rag = ref<RAGSettings>(defaultRAG())
+  const audio = ref<AudioSettings>(defaultAudio())
   const hasApiKey = ref(false)
 
   const loading = ref(false)
@@ -98,9 +110,9 @@ export const useSettingsStore = defineStore('settings', () => {
   // 已保存形状的快照（JSON），用于脏标记
   const baseline = ref('')
 
-  const formSnapshot = computed(() => JSON.stringify({ llm: llm.value, rag: rag.value }))
+  const formSnapshot = computed(() => JSON.stringify({ llm: llm.value, rag: rag.value, audio: audio.value }))
   const dirty = computed(() => loaded.value && formSnapshot.value !== baseline.value)
-  const fieldErrors = computed<Record<string, string>>(() => validate(llm.value, rag.value))
+  const fieldErrors = computed<Record<string, string>>(() => validate(llm.value, rag.value, audio.value))
   const canSave = computed(() => dirty.value && Object.keys(fieldErrors.value).length === 0)
 
   let savedTimer: number | undefined
@@ -108,8 +120,9 @@ export const useSettingsStore = defineStore('settings', () => {
   function apply(next: Settings): void {
     llm.value = { ...next.llm }
     rag.value = { ...next.rag }
+    audio.value = { ...(next.audio ?? defaultAudio()) }
     hasApiKey.value = next.has_api_key
-    baseline.value = JSON.stringify({ llm: llm.value, rag: rag.value })
+    baseline.value = JSON.stringify({ llm: llm.value, rag: rag.value, audio: audio.value })
     loaded.value = true
   }
 
@@ -139,6 +152,7 @@ export const useSettingsStore = defineStore('settings', () => {
       const payload: Settings = {
         llm: { ...llm.value, base_url: llm.value.base_url.trim().replace(/\/+$/, '') },
         rag: { ...rag.value },
+        audio: { ...audio.value },
         has_api_key: hasApiKey.value
       }
       await api.saveSettings(payload)
@@ -201,6 +215,7 @@ export const useSettingsStore = defineStore('settings', () => {
   return {
     llm,
     rag,
+    audio,
     hasApiKey,
     loading,
     loaded,

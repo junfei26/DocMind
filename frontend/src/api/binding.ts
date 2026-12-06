@@ -6,7 +6,9 @@ import {
   CancelJob,
   CreateSession,
   DeleteSession,
+  DownloadAudioModel,
   GetAppInfo,
+  GetAudioModelStatus,
   GetDiagnostics,
   GetSettings,
   HasAPIKey,
@@ -25,7 +27,16 @@ import {
   StartIndex,
   TestLLM
 } from '../../wailsjs/go/binding/Binding'
-import type { AppInfo, Diagnostics, Message, Root, Session, Settings, TestResult } from '../types/models'
+import type {
+  AppInfo,
+  AudioModelStatus,
+  Diagnostics,
+  Message,
+  Root,
+  Session,
+  Settings,
+  TestResult
+} from '../types/models'
 
 export const api = {
   getAppInfo(): Promise<AppInfo> {
@@ -129,5 +140,13 @@ export const api = {
 
   testLLM(provider: string): Promise<TestResult> {
     return TestLLM(provider) as Promise<TestResult>
+  },
+
+  getAudioModelStatus(name: string): Promise<AudioModelStatus> {
+    return GetAudioModelStatus(name) as Promise<AudioModelStatus>
+  },
+
+  downloadAudioModel(name: string): Promise<AudioModelStatus> {
+    return DownloadAudioModel(name) as Promise<AudioModelStatus>
   }
 }

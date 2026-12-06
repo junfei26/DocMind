@@ -77,6 +77,7 @@ export namespace binding {
 	export class Settings {
 	    llm: config.LLM;
 	    rag: config.RAG;
+	    audio: config.Audio;
 	    ui: config.UI;
 	    privacy: config.Privacy;
 	    has_api_key: boolean;
@@ -89,6 +90,7 @@ export namespace binding {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.llm = this.convertValues(source["llm"], config.LLM);
 	        this.rag = this.convertValues(source["rag"], config.RAG);
+	        this.audio = this.convertValues(source["audio"], config.Audio);
 	        this.ui = this.convertValues(source["ui"], config.UI);
 	        this.privacy = this.convertValues(source["privacy"], config.Privacy);
 	        this.has_api_key = source["has_api_key"];
@@ -133,6 +135,18 @@ export namespace binding {
 
 export namespace config {
 	
+	export class Audio {
+	    model: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Audio(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.model = source["model"];
+	    }
+	}
 	export class LLM {
 	    provider: string;
 	    base_url: string;
@@ -208,6 +222,26 @@ export namespace config {
 
 export namespace model {
 	
+	export class AudioModelStatus {
+	    name: string;
+	    state: string;
+	    done: number;
+	    total: number;
+	    error: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AudioModelStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.state = source["state"];
+	        this.done = source["done"];
+	        this.total = source["total"];
+	        this.error = source["error"];
+	    }
+	}
 	export class Citation {
 	    index: number;
 	    chunk_id: string;

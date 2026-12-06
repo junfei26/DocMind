@@ -118,9 +118,31 @@ export interface RAGSettings {
   enable_rerank: boolean
 }
 
+export type AudioModelName = 'tiny' | 'base' | 'small'
+
+export interface AudioSettings {
+  model: AudioModelName
+}
+
+export type AudioModelState =
+  | 'not_downloaded'
+  | 'downloading'
+  | 'downloaded'
+  | 'ready'
+  | 'error'
+
+export interface AudioModelStatus {
+  name: AudioModelName
+  state: AudioModelState
+  done: number
+  total: number
+  error: string
+}
+
 export interface Settings {
   llm: LLMSettings
   rag: RAGSettings
+  audio: AudioSettings
   has_api_key: boolean
 }
 
