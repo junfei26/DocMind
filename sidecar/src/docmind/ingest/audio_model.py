@@ -15,14 +15,16 @@ import logging
 import os
 import shutil
 import threading
+import urllib.request
 from pathlib import Path
 from typing import Any
 
-from ..errors import E_MODEL_NOT_READY, DocMindError
+from ..errors import E_CONFLICT, E_MODEL_NOT_READY, DocMindError
 
 WHISPER_REPO = "ggerganov/whisper.cpp"
 ALLOWED_MODELS = ("tiny", "base", "small")
 DEFAULT_MODEL = "base"
+DOWNLOAD_CHUNK = 1024 * 1024
 
 
 class AudioModelManager:
@@ -34,6 +36,14 @@ class AudioModelManager:
         self._model: Any | None = None
         self._state = "not_loaded"  # not_loaded | loading | ready | unavailable
         self._loaded_name = ""
+        # S-11：模型下载状态（后台线程 + 字节进度），下载与加载分开
+        self._download_lock = threading.Lock()
+        self._dl_name = ""
+        self._dl_state = ""  # "" | downloading | error
+        self._dl_done = 0
+        self._dl_total = 0
+        self._dl_error = ""
+        self._dl_thread: threading.Thread | None = None
 
     @property
     def state(self) -> str:
@@ -118,6 +128,130 @@ class AudioModelManager:
                 "whisper 模型下载失败",
                 hint="请重试，或离线导入模型到 models/whisper 目录",
             ) from exc
+
+    def download_status(self, data_dir: Path, name: str | None = None) -> dict[str, Any]:
+        """返回指定档位的模型状态（S-11）：not_downloaded/downloading/downloaded/ready/error。"""
+        name = (name or self.model_name()).strip().lower()
+        if name not in ALLOWED_MODELS:
+            name = self.model_name()
+        with self._download_lock:
+            active = self._dl_state == "downloading" and self._dl_name == name
+            done = self._dl_done if active else 0
+            total = self._dl_total if active else 0
+            failed = self._dl_state == "error" and self._dl_name == name
+            error = self._dl_error if failed else ""
+        path = self.model_path(data_dir, name)
+        if active:
+            state = "downloading"
+        elif path is not None:
+            state = (
+                "ready" if self._state == "ready" and self._loaded_name == name else "downloaded"
+            )
+            done = total = path.stat().st_size
+        elif failed:
+            state = "error"
+        else:
+            state = "not_downloaded"
+        return {
+            "name": name,
+            "state": state,
+            "done": int(done),
+            "total": int(total),
+            "error": error,
+        }
+
+    def start_download(self, data_dir: Path, name: str | None = None) -> dict[str, Any]:
+        """启动后台下载（幂等：已存在/正在下载直接返回状态；并发不同档位 → E_CONFLICT）。"""
+        name = (name or self.model_name()).strip().lower()
+        if name not in ALLOWED_MODELS:
+            raise DocMindError(
+                E_MODEL_NOT_READY,
+                f"未知的 whisper 档位：{name}",
+                hint=f"可选档位：{'/'.join(ALLOWED_MODELS)}",
+            )
+        if self.model_path(data_dir, name) is not None:
+            return self.download_status(data_dir, name)
+        with self._download_lock:
+            if self._dl_state == "downloading":
+                if self._dl_name != name:
+                    raise DocMindError(
+                        E_CONFLICT,
+                        "已有音频模型下载任务",
+                        hint=f"正在下载 {self._dl_name}，请等待完成",
+                    )
+                # 同一档位：不重复起线程，锁外统一返回状态
+            else:
+                self._dl_name = name
+                self._dl_state = "downloading"
+                self._dl_done = 0
+                self._dl_total = 0
+                self._dl_error = ""
+                self._dl_thread = threading.Thread(
+                    target=self._download_worker,
+                    args=(data_dir, name),
+                    name=f"whisper-download-{name}",
+                    daemon=True,
+                )
+                self._dl_thread.start()
+                self._log.info("开始下载 whisper 模型", extra={"extra_fields": {"model": name}})
+        return self.download_status(data_dir, name)
+
+    def _set_progress(self, done: int, total: int) -> None:
+        with self._download_lock:
+            self._dl_done = done
+            self._dl_total = total
+
+    def _download_worker(self, data_dir: Path, name: str) -> None:
+        try:
+            self._download_stream(data_dir, name)
+            with self._download_lock:
+                self._dl_state = "done"
+            self._log.info("whisper 模型下载完成", extra={"extra_fields": {"model": name}})
+        except Exception as exc:  # 边界：线程内异常转状态，不向上抛
+            with self._download_lock:
+                self._dl_state = "error"
+                self._dl_error = "下载失败，请检查网络后重试"
+            self._log.error(
+                "whisper 模型下载失败",
+                extra={"extra_fields": {"model": name, "err": type(exc).__name__}},
+            )
+
+    def _download_stream(self, data_dir: Path, name: str) -> None:
+        """直接从 HF resolve 流式下载（可报告字节进度；不经过 hf_hub 嵌套缓存）。"""
+        endpoint = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
+        if not endpoint.startswith(("https://", "http://")):
+            raise ValueError("HF_ENDPOINT 必须是 http(s) URL")
+        url = f"{endpoint}/{WHISPER_REPO}/resolve/main/ggml-{name}.bin"
+        target_dir = self._model_dirs(data_dir)[0]
+        target_dir.mkdir(parents=True, exist_ok=True)
+        flat = target_dir / f"ggml-{name}.bin"
+        tmp = flat.with_name(flat.name + ".part")
+        done = 0
+        try:
+            req = urllib.request.Request(  # noqa: S310 - endpoint 已校验为 http(s)
+                url, headers={"User-Agent": "DocMind/0.1 (+https://github.com/junfei26/DocMind)"}
+            )
+            with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310
+                ctype = resp.headers.get("Content-Type", "")
+                if "text/html" in ctype:
+                    raise ValueError("模型地址返回 HTML")
+                total = int(resp.headers.get("Content-Length") or 0)
+                self._set_progress(0, total)
+                with tmp.open("wb") as fh:
+                    while True:
+                        chunk = resp.read(DOWNLOAD_CHUNK)
+                        if not chunk:
+                            break
+                        fh.write(chunk)
+                        done += len(chunk)
+                        self._set_progress(done, total)
+            if done == 0 or (total > 0 and done != total):
+                raise ValueError("模型下载不完整")
+            tmp.replace(flat)
+            self._set_progress(done, done)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
 
     def get_model(self, data_dir: Path) -> Any | None:
         """加载（幂等）并返回 pywhispercpp Model；不可用返回 None。

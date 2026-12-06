@@ -97,6 +97,45 @@ paths:
                   job_id: { type: string }
         '400': { description: 参数非法（E_INPUT_INVALID） }
 
+  /v1/models/audio:
+    get:
+      summary: 查询 whisper 模型档位状态（S-11）
+      parameters:
+        - name: name
+          in: query
+          required: false
+          schema: { type: string, enum: [tiny, base, small] }
+          description: 缺省为当前配置档位
+      responses:
+        '200':
+          description: 模型状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AudioModelStatus'
+        '503': { description: 引擎未就绪（E_SIDECAR_DOWN） }
+
+  /v1/models/audio/download:
+    post:
+      summary: 后台下载 whisper 模型（S-11）
+      description: 立即返回 downloading；前端轮询 GET /v1/models/audio 获取字节进度。
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, enum: [tiny, base, small] }
+      responses:
+        '200':
+          description: 当前下载状态（已存在时为 downloaded/ready）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AudioModelStatus'
+        '409': { description: 已有其他档位在下载（E_CONFLICT） }
+
   /v1/index/compact:
     post:
       summary: 清理软删索引并压缩数据库（S-13）
@@ -236,3 +275,17 @@ paths:
                 type: object
                 properties:
                   status: { type: string, example: shutting_down }
+
+components:
+  schemas:
+    AudioModelStatus:
+      type: object
+      required: [name, state, done, total, error]
+      properties:
+        name: { type: string, enum: [tiny, base, small] }
+        state:
+          type: string
+          enum: [not_downloaded, downloading, downloaded, ready, error]
+        done: { type: integer, description: 已下载字节数 }
+        total: { type: integer, description: 总字节数（未知为 0） }
+        error: { type: string }

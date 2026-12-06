@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import VERSION
-from .api import routes_admin, routes_health, routes_index, routes_query
+from .api import routes_admin, routes_health, routes_index, routes_models, routes_query
 from .errors import (
     E_AUTH_TOKEN,
     E_INPUT_INVALID,
@@ -101,7 +101,7 @@ def create_app(state: AppState) -> FastAPI:
         return _envelope_response(request, DocMindError(E_INTERNAL, "引擎内部错误"))
 
     # ---- 路由 ----------------------------------------------------------------
-    for module in (routes_health, routes_index, routes_query, routes_admin):
+    for module in (routes_health, routes_index, routes_models, routes_query, routes_admin):
         app.include_router(module.router)
     return app
 

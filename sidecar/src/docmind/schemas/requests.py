@@ -87,3 +87,11 @@ class TraceOnlyRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     trace_id: str = ""
+
+
+class AudioModelDownloadRequest(BaseModel):
+    """POST /v1/models/audio/download 请求体（name 空 = 当前配置档位）。"""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = ""

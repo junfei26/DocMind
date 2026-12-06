@@ -61,3 +61,13 @@ class CompactResponse(BaseModel):
 
     chunks_purged: int
     files_purged: int
+
+
+class AudioModelStatusResponse(BaseModel):
+    """GET /v1/models/audio 与 POST /v1/models/audio/download 响应（S-11）。"""
+
+    name: str
+    state: str  # not_downloaded | downloading | downloaded | ready | error
+    done: int = 0
+    total: int = 0
+    error: str = ""

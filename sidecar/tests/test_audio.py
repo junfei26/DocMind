@@ -41,6 +41,50 @@ def ingest_context() -> IngestContext:
     return IngestContext(data_dir=model_dir.parent.parent)
 
 
+def test_download_status_and_background_download(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S-11：状态机 + 后台下载 + 同档位幂等 + 不同档位冲突。"""
+    import threading
+    import time
+
+    from docmind.errors import E_CONFLICT
+    from docmind.ingest.audio_model import AudioModelManager
+
+    monkeypatch.delenv("DOCMIND_MODELS_DIR", raising=False)
+    monkeypatch.delenv("DOCMIND_WHISPER_MODEL", raising=False)
+    manager = AudioModelManager(tmp_path, logging.getLogger("test"))
+    assert manager.download_status(tmp_path, "base")["state"] == "not_downloaded"
+
+    started = threading.Event()
+    release = threading.Event()
+
+    def fake_stream(data_dir: Path, name: str) -> None:
+        started.set()
+        assert release.wait(5), "测试下载未被释放"
+        flat = data_dir / "models" / "whisper" / f"ggml-{name}.bin"
+        flat.parent.mkdir(parents=True, exist_ok=True)
+        flat.write_bytes(b"x" * 1024)
+
+    monkeypatch.setattr(manager, "_download_stream", fake_stream)
+    first = manager.start_download(tmp_path, "base")
+    assert first["state"] == "downloading"
+    assert started.wait(2)
+    assert manager.start_download(tmp_path, "base")["state"] == "downloading"
+    with pytest.raises(DocMindError) as exc:
+        manager.start_download(tmp_path, "small")
+    assert exc.value.code == E_CONFLICT
+
+    release.set()
+    deadline = time.time() + 5
+    status = manager.download_status(tmp_path, "base")
+    while status["state"] == "downloading" and time.time() < deadline:
+        time.sleep(0.02)
+        status = manager.download_status(tmp_path, "base")
+    assert status["state"] == "downloaded"
+    assert status["done"] == status["total"] == 1024
+
+
 def test_audio_segments_have_valid_locator_and_duration(ingest_context: IngestContext) -> None:
     blocks = parse_blocks(DOCS / "sample.mp3", ingest_context)
     assert blocks, "音频应产出至少一个转写块"
