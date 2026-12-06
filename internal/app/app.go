@@ -95,13 +95,14 @@ func New() *App {
 
 	repoRoot := findRepoRoot()
 	sup := sidecar.New(sidecar.Options{
-		DataDir:   dataDir,
-		RepoRoot:  repoRoot,
-		AllowPy:   os.Getenv("DOCMIND_STRICT_SIDECAR") != "1",
-		PythonExe: os.Getenv("DOCMIND_PYTHON"),
-		FixedPort: fixedPort(),
-		Level:     levelFromEnv(),
-		Logger:    logger,
+		DataDir:      dataDir,
+		RepoRoot:     repoRoot,
+		AllowPy:      os.Getenv("DOCMIND_STRICT_SIDECAR") != "1",
+		PythonExe:    os.Getenv("DOCMIND_PYTHON"),
+		FixedPort:    fixedPort(),
+		Level:        levelFromEnv(),
+		WhisperModel: cfg.Audio.Model,
+		Logger:       logger,
 	})
 	sup.OnStatus(func(st sidecar.Status) {
 		a.emit(event.SidecarStatus, st)

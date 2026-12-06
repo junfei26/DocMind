@@ -6,6 +6,14 @@ import (
 	"testing"
 )
 
+func TestBuildEnvSetsWhisperModel(t *testing.T) {
+	env := buildEnv(Options{DataDir: "data", WhisperModel: "tiny"}, execSpec{})
+	joined := strings.Join(env, "\n")
+	if !strings.Contains(joined, "DOCMIND_WHISPER_MODEL=tiny") {
+		t.Fatalf("缺少 DOCMIND_WHISPER_MODEL=tiny\n实际:\n%s", joined)
+	}
+}
+
 // 模型相关缓存必须全部收进 <data>，否则会污染 %USERPROFILE%\.cache（§7.1）。
 func TestBuildEnvRedirectsModelCachesIntoDataDir(t *testing.T) {
 	dataDir := filepath.Join("data", "DocMind")

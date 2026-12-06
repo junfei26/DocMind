@@ -88,19 +88,19 @@ type QueryEvent struct {
 
 // Job 是索引任务状态。
 type Job struct {
-	ID      string   `json:"job_id"`
-	State   string   `json:"state"`
-	Stage   string   `json:"stage"`
-	Done    int      `json:"done"`
-	Total   int      `json:"total"`
+	ID        string   `json:"job_id"`
+	State     string   `json:"state"`
+	Stage     string   `json:"stage"`
+	Done      int      `json:"done"`
+	Total     int      `json:"total"`
 	Indexed   int      `json:"indexed"`
 	Unchanged int      `json:"unchanged"`
 	Skipped   int      `json:"skipped"`
 	Failed    int      `json:"failed"`
 	Cancelled bool     `json:"cancelled"`
-	Reasons []string `json:"reasons,omitempty"`
-	File    string   `json:"file,omitempty"`
-	Error   string   `json:"error,omitempty"`
+	Reasons   []string `json:"reasons,omitempty"`
+	File      string   `json:"file,omitempty"`
+	Error     string   `json:"error,omitempty"`
 }
 
 // Health 是 /healthz 响应。
@@ -118,6 +118,15 @@ type Capabilities struct {
 	Extensions    []string `json:"extensions"`
 	ModelState    string   `json:"model_state"`
 	LLMConfigured bool     `json:"llm_configured"`
+}
+
+// AudioModelStatus 是 whisper 档位状态（S-11）。
+type AudioModelStatus struct {
+	Name  string `json:"name"`
+	State string `json:"state"` // not_downloaded | downloading | downloaded | ready | error
+	Done  int64  `json:"done"`
+	Total int64  `json:"total"`
+	Error string `json:"error"`
 }
 
 // Session 是一个会话（P2-1b）。

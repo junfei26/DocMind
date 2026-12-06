@@ -56,13 +56,14 @@ type Status struct {
 
 // Options 是监管器参数。
 type Options struct {
-	DataDir   string
-	RepoRoot  string
-	AllowPy   bool   // 允许 python -m docmind 回退（仅开发/未打包时）
-	PythonExe string // 默认 python
-	FixedPort int    // 0 = 动态端口
-	Level     string
-	Logger    *slog.Logger
+	DataDir      string
+	RepoRoot     string
+	AllowPy      bool   // 允许 python -m docmind 回退（仅开发/未打包时）
+	PythonExe    string // 默认 python
+	FixedPort    int    // 0 = 动态端口
+	Level        string
+	WhisperModel string // S-11：tiny|base|small，写入 DOCMIND_WHISPER_MODEL
+	Logger       *slog.Logger
 }
 
 // Supervisor 独占管理一个 sidecar 子进程。
@@ -626,6 +627,9 @@ func buildEnv(o Options, spec execSpec) []string {
 		"OMP_NUM_THREADS=2",
 		"TOKENIZERS_PARALLELISM=false",
 	)
+	if o.WhisperModel != "" {
+		env = append(env, "DOCMIND_WHISPER_MODEL="+o.WhisperModel)
+	}
 	env = append(env, spec.env...)
 	return env
 }

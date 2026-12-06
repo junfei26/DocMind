@@ -628,6 +628,7 @@ func (b *Binding) CancelAsk(messageID string) error {
 type Settings struct {
 	LLM       config.LLM     `json:"llm"`
 	RAG       config.RAG     `json:"rag"`
+	Audio     config.Audio   `json:"audio"`
 	UI        config.UI      `json:"ui"`
 	Privacy   config.Privacy `json:"privacy"`
 	HasAPIKey bool           `json:"has_api_key"`
@@ -644,17 +645,43 @@ func (b *Binding) GetSettings() (Settings, error) {
 		}
 		hasKey = false
 	}
-	return Settings{LLM: c.LLM, RAG: c.RAG, UI: c.UI, Privacy: c.Privacy, HasAPIKey: hasKey}, nil
+	return Settings{
+		LLM: c.LLM, RAG: c.RAG, Audio: c.Audio, UI: c.UI, Privacy: c.Privacy, HasAPIKey: hasKey,
+	}, nil
 }
 
 // SaveSettings 写入设置。
 func (b *Binding) SaveSettings(s Settings) error {
+	model := strings.ToLower(strings.TrimSpace(s.Audio.Model))
+	if model == "" {
+		model = "base"
+	}
+	switch model {
+	case "tiny", "base", "small":
+	default:
+		return apperr.New(apperr.CodeInputInvalid, "未知的音频模型档位",
+			apperr.Hint("可选档位：tiny / base / small"))
+	}
+	s.Audio.Model = model
+	oldModel := b.deps.Config.Audio.Model
+
 	b.deps.Config.LLM = s.LLM
 	b.deps.Config.RAG = s.RAG
+	b.deps.Config.Audio = s.Audio
 	b.deps.Config.UI = s.UI
 	b.deps.Config.Privacy = s.Privacy
 	if err := b.deps.Config.Save(b.deps.ConfigPath); err != nil {
 		return apperr.Wrap(err, apperr.CodeInternal, "保存设置失败")
+	}
+	// 档位变更需要新进程读取 DOCMIND_WHISPER_MODEL；异步重启，不阻塞设置页。
+	if oldModel != model && b.deps.Sup != nil {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			defer cancel()
+			if err := b.deps.Sup.Restart(ctx); err != nil && b.deps.Logger != nil {
+				b.deps.Logger.Warn("切换音频模型后重启引擎失败", "err", err.Error())
+			}
+		}()
 	}
 	return nil
 }
@@ -865,6 +892,26 @@ func (b *Binding) RestartSidecar() error {
 		return apperr.From(err)
 	}
 	return nil
+}
+
+// GetAudioModelStatus 查询 whisper 档位状态（S-11）；name 空 = 当前配置。
+func (b *Binding) GetAudioModelStatus(name string) (model.AudioModelStatus, error) {
+	if b.deps.Sup == nil || b.deps.Sup.Client() == nil {
+		return model.AudioModelStatus{}, apperr.New(apperr.CodeSidecarDown, "引擎未就绪", apperr.Retry())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return b.deps.Sup.Client().AudioModelStatus(ctx, id.New(), name)
+}
+
+// DownloadAudioModel 启动 whisper 模型后台下载（S-11）；前端轮询 GetAudioModelStatus。
+func (b *Binding) DownloadAudioModel(name string) (model.AudioModelStatus, error) {
+	if b.deps.Sup == nil || b.deps.Sup.Client() == nil {
+		return model.AudioModelStatus{}, apperr.New(apperr.CodeSidecarDown, "引擎未就绪", apperr.Retry())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	return b.deps.Sup.Client().DownloadAudioModel(ctx, id.New(), name)
 }
 
 // RevealInExplorer 在资源管理器中定位文件（校验必须落在已授权根内）。

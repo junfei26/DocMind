@@ -12,12 +12,13 @@ import (
 
 // Config 是应用配置。
 type Config struct {
-	Version int      `yaml:"version" json:"version"`
-	LLM     LLM      `yaml:"llm" json:"llm"`
-	RAG     RAG      `yaml:"rag" json:"rag"`
-	Ingest  Ingest   `yaml:"ingest" json:"ingest"`
-	UI      UI       `yaml:"ui" json:"ui"`
-	Privacy Privacy  `yaml:"privacy" json:"privacy"`
+	Version int     `yaml:"version" json:"version"`
+	LLM     LLM     `yaml:"llm" json:"llm"`
+	RAG     RAG     `yaml:"rag" json:"rag"`
+	Ingest  Ingest  `yaml:"ingest" json:"ingest"`
+	Audio   Audio   `yaml:"audio" json:"audio"`
+	UI      UI      `yaml:"ui" json:"ui"`
+	Privacy Privacy `yaml:"privacy" json:"privacy"`
 }
 
 // LLM 是 OpenAI 兼容接口配置。密钥永不落此文件。
@@ -46,6 +47,11 @@ type Ingest struct {
 	MaxFileMB       int      `yaml:"max_file_mb" json:"max_file_mb"`
 	AudioMaxMinutes int      `yaml:"audio_max_minutes" json:"audio_max_minutes"`
 	Extensions      []string `yaml:"extensions" json:"extensions"`
+}
+
+// Audio 是音频转写模型配置（S-11）。
+type Audio struct {
+	Model string `yaml:"model" json:"model"` // tiny | base | small
 }
 
 // UI 是界面偏好。
@@ -82,6 +88,7 @@ func Default() *Config {
 				".mp3", ".wav", ".m4a", ".png", ".jpg", ".jpeg",
 			},
 		},
+		Audio:   Audio{Model: "base"},
 		UI:      UI{Theme: "system", Locale: "zh-CN"},
 		Privacy: Privacy{LogContent: false},
 	}

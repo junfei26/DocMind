@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -257,4 +258,29 @@ func (c *Client) Shutdown(ctx context.Context, traceID string) error {
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, resp.Body)
 	return nil
+}
+
+// AudioModelStatus 查询 whisper 档位状态（S-11）；name 空 = 当前配置。
+func (c *Client) AudioModelStatus(ctx context.Context, traceID, name string) (model.AudioModelStatus, error) {
+	path := "/v1/models/audio"
+	if name != "" {
+		path += "?name=" + url.QueryEscape(name)
+	}
+	resp, err := c.do(ctx, http.MethodGet, path, nil, traceID)
+	if err != nil {
+		return model.AudioModelStatus{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return decode[model.AudioModelStatus](resp.Body)
+}
+
+// DownloadAudioModel 启动后台下载（S-11）；返回下载中状态。
+func (c *Client) DownloadAudioModel(ctx context.Context, traceID, name string) (model.AudioModelStatus, error) {
+	resp, err := c.do(ctx, http.MethodPost, "/v1/models/audio/download",
+		map[string]any{"name": name, "trace_id": traceID}, traceID)
+	if err != nil {
+		return model.AudioModelStatus{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return decode[model.AudioModelStatus](resp.Body)
 }
