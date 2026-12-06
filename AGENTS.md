@@ -413,7 +413,7 @@ build\bin\sidecar\docmind-sidecar.exe ^
 Go 侧要求：
 
 - `exec.Command` + `SysProcAttr{CreationFlags: CREATE_NO_WINDOW}`；**禁止 `cmd /c`、禁止 shell 拼接**（无 shell，无注入面）。
-- 环境变量**白名单**：`SystemRoot`、`PATH`、`TEMP`、`LOCALAPPDATA`、`HF_HOME=<data>\models\hf`、`DOCMIND_HOME`、`PYTHONUNBUFFERED=1`、`OMP_NUM_THREADS=2`、`TOKENIZERS_PARALLELISM=false`。**不要继承 `OPENAI_API_KEY` 等密钥变量**（显式从 env map 里删除）。
+- 环境变量**白名单**：`SystemRoot`、`PATH`、`TEMP`、`LOCALAPPDATA`、`HF_HOME=<data>\models\hf`、`HF_ENDPOINT`（可选）、`DOCMIND_HOME`、`PYTHONUNBUFFERED=1`、`OMP_NUM_THREADS=2`、`TOKENIZERS_PARALLELISM=false`；S-11 另有 `DOCMIND_WHISPER_MODEL=<config.audio.model>`（由 P1 显式注入，不复用父进程值）。**不要继承 `OPENAI_API_KEY` 等密钥变量**（显式从 env map 里删除）。
 - stdout 只用于协议（NDJSON 握手/事件），stderr 由 P1 异步读入环形缓冲（最后 200 行）。
 - 进 Windows **Job Object**（`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`）→ P1 崩溃/被杀也不会留下孤儿进程。
 - 子进程异常退出（非 0）→ 记录 exit code + 最后 stderr → 按 §6.7 重启策略处理。
@@ -706,6 +706,8 @@ SaveSettings(s Settings) error
 SetAPIKey(provider, key string) error     // 写凭据管理器
 HasAPIKey(provider string) (bool, error)
 TestLLM(provider string) (TestResult, error)
+GetAudioModelStatus(name string) (AudioModelStatus, error)   // S-11：name 空 = 当前档位
+DownloadAudioModel(name string) (AudioModelStatus, error)    // S-11：后台下载，前端轮询状态
 RestartSidecar() error
 ```
 
@@ -760,6 +762,8 @@ ingest:
   max_file_mb: 500
   audio_max_minutes: 120
   extensions: [".pdf",".docx",".xlsx",".pptx",".txt",".md",".csv",".html",".mp3",".wav",".m4a",".png",".jpg",".jpeg"]
+audio:
+  model: base   # tiny | base | small（S-11；保存后引擎自动重启）
 ui:
   theme: system
   locale: zh-CN
