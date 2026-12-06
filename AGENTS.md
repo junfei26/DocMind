@@ -70,7 +70,7 @@
 | 前端 P3 | Vue 3 + TypeScript + Vite | Vue 3.5 / TS 5.6 / Vite 6 | `strict: true`、`noUncheckedIndexedAccess: true` |
 | 状态 | Pinia | 2.x | 禁止引入 Vuex |
 | 样式 | 原生 CSS + CSS 变量（scoped） | — | 不引入 Tailwind/UI 框架，避免风格漂移 |
-| 包管理（前端） | pnpm（M0 暂用 npm，见 ADR 0001） | 9.x | 禁止 npm/yarn 混用；如切换必须一次性迁移 |
+| 包管理（前端） | **pnpm**（`packageManager: pnpm@9.15.9`） | 9.15.9 | 禁止 npm/yarn 混用；S-1 已完成迁移，锁文件为 `frontend/pnpm-lock.yaml` |
 | 引擎 P2 | **Python** | 3.11.x（64-bit） | 3.12+ 的第三方轮子兼容性未验证 |
 | 依赖管理（P2） | **uv** + `pyproject.toml` + `uv.lock` | — | 只用 uv，禁止 pip/conda/poetry 混装 |
 | 服务框架 | FastAPI + uvicorn | FastAPI 0.115 / uvicorn 0.32 | **单 worker、单进程** |
@@ -591,7 +591,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 | --- | --- | --- |
 | Wails 环境 | `wails doctor` | 全部 `SUCCESS`（含 WebView2） |
 | Go | `go version` | ≥ go1.26.11（含 stdlib 安全补丁） |
-| Node/pnpm | `node -v; pnpm -v` | Node 24.x（jsdom 31 要求 ≥22.22.2；本机 24.20）/ pnpm 9.x |
+| Node/pnpm | `node -v; pnpm -v` | Node 24.x（jsdom 31 要求 ≥22.22.2；本机 24.20）/ pnpm 9.15.9 |
 | Python/uv | `uv --version; uv run python -V` | uv ≥ 0.13（`uv audit` 要求，P2-4）/ Python 3.11.x |
 
 ### 9.2 分层命令（每层失败即中止）
@@ -605,7 +605,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 | 5 | 前端依赖 | `pnpm -C frontend install --frozen-lockfile` | 无 lockfile 变更 |
 | 6 | 前端类型 | `pnpm -C frontend typecheck` | `vue-tsc --noEmit` 0 error |
 | 7 | 前端 Lint | `pnpm -C frontend lint` | 0 error（warning ≤ 0） |
-| 8 | 前端单测 | `pnpm -C frontend test -- --run` | 全 PASS |
+| 8 | 前端单测 | `pnpm -C frontend test` | 全 PASS |
 | 9 | P2 依赖 | `cd sidecar; uv sync --frozen` | 无 lockfile 变更 |
 | 10 | P2 Lint/格式 | `cd sidecar; uv run ruff check .; uv run ruff format --check .` | 两者作用域均为 `.`（含 conftest/entry，不只 src tests）；0 error / 0 diff |
 | 11 | P2 类型 | `cd sidecar; uv run mypy src` | 0 error |
@@ -614,14 +614,14 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 | 14 | P2 打包 | `powershell -ExecutionPolicy Bypass -File scripts/build-sidecar.ps1` | 产出 `build/bin/sidecar/docmind-sidecar.exe`，冷启动 ≤ 3s |
 | 15 | P1 打包 | `wails build -clean -platform windows/amd64` | 产出 `build/bin/DocMind.exe` |
 | 16 | 端到端冒烟 | `powershell -ExecutionPolicy Bypass -File scripts/smoke.ps1` | 见 §9.3 断言全通过 |
-| 17 | 依赖审计 | `powershell -ExecutionPolicy Bypass -File scripts/audit.ps1`；Python 段为 `uv audit --no-dev`（仅生产依赖），Go 段 `govulncheck`，前端段 `npm audit --omit=dev --audit-level=high`（官方 registry；镜像未实现 security endpoint） | 无 HIGH/CRITICAL；CVE 有豁免记录（`--ignore-vuln` 精确豁免 + backlog 登记，禁止 `--ignore` 全量放行） |
+| 17 | 依赖审计 | `powershell -ExecutionPolicy Bypass -File scripts/audit.ps1`；Python 段为 `uv audit --no-dev`（仅生产依赖），Go 段 `govulncheck`，前端段 `pnpm audit --prod --audit-level=high`（官方 registry；镜像未实现 audit security endpoint） | 无 HIGH/CRITICAL；CVE 有豁免记录（`--ignore-vuln` 精确豁免 + backlog 登记，禁止 `--ignore` 全量放行） |
 | 18 | 一键门禁 | `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` | 1–17 全绿，末尾打印 `VERIFY OK` |
 
 > **Windows PowerShell 5.1 注意**（本机实测）：
 > - 脚本是 UTF-8 **带 BOM**，且执行策略为 Restricted 时需要
 >   `Set-ExecutionPolicy -Scope Process Bypass` 或 `powershell -ExecutionPolicy Bypass -File ...`。
 > - `CGO_ENABLED=0` 下 `-race` 不可用，第 4 步改为 `go test ./... -count=1`（见 ADR 0001）。
-> - M0 前端包管理器用 **npm**（`frontend:install`/`build` 已写入 `wails.json`），第 5–8 步相应换成 `npm --prefix frontend ...`。
+> - 前端包管理器为 **pnpm 9.15.9**（`packageManager` 固定），`wails.json` 的 `frontend:install/build/dev` 均为 pnpm；第 5–8 步与 §9.2 表格一致。
 > - `esbuild` / WebView2 需要创建子进程管道：若在受限沙箱里跑，`vite build` 与 GUI 冒烟会失败，需在普通终端或完全权限下执行。
 > - P2-3 起 `frontend/wailsjs` 生成物入库：`wails build` 之后门禁额外执行 `frontend: wailsjs up-to-date`
 >   （`git diff --exit-code -- frontend/wailsjs`），绑定漂移即失败；禁止手改，重新生成后提交。
@@ -651,7 +651,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 ### 9.5 CI（P2-5 起，`.github/workflows/ci.yml`）
 
 - **触发**：push 到 `main`、PR、手动 dispatch；`concurrency` 按 ref 取消旧 run；权限仅 `contents: read`。
-- **windows-verify**（`windows-latest`，40 分钟上限）：完整执行 §9.2 第 1–18 步（即 `scripts/verify.ps1`），成功后上传 `DocMind.exe + sidecar onedir` 构件（保留 7 天）；预装 wails CLI v2.17.1（与 `go.mod` 一致）、golangci-lint **v2.15.0**、govulncheck **v1.10.0**、uv 0.13.9、Python 3.11、Node 24；whisper `base` 模型与 `.cache` 下 go/npm/uv 缓存走 Actions cache（键含 `go.sum` / `frontend/package-lock.json` / `sidecar/uv.lock` / `fetch-models.ps1` 哈希）。
+- **windows-verify**（`windows-latest`，40 分钟上限）：完整执行 §9.2 第 1–18 步（即 `scripts/verify.ps1`），成功后上传 `DocMind.exe + sidecar onedir` 构件（保留 7 天）；预装 wails CLI v2.17.1（与 `go.mod` 一致）、golangci-lint **v2.15.0**、govulncheck **v1.10.0**、pnpm **9.15.9**（`pnpm/action-setup`）、uv 0.13.9、Python 3.11、Node 24；whisper `base` 模型与 `.cache` 下 go/pnpm/uv 缓存走 Actions cache（键含 `go.sum` / `frontend/pnpm-lock.yaml` / `sidecar/uv.lock` / `fetch-models.ps1` 哈希）。
 - **go-race**（`ubuntu-latest`，15 分钟上限）：先跑 `scripts/ensure-frontend-dist.ps1`（`go:embed` 需要非空 dist），再 `CGO_ENABLED=1 go test ./... -race -count=1`。本机 `CGO_ENABLED=0` 跑不了 `-race`（ADR 0001），**CI 是唯一的 race 证据来源**；`internal/sidecar` 引擎集成测试在无 venv/python+fastapi 时自动 SKIP。
 - **能力边界（CI 绿 ≠ 全部覆盖，不得作为"已验证"依据）**：
   - P1-5 **图片 OCR 不在 CI 覆盖**：runner 不保证中文 OCR 语言包，CI 设 `DOCMIND_SMOKE_SKIP_IMAGE=1`（smoke 用不含 `sample.png` 的临时语料建索引并跳过图片断言；`sidecar/tests/test_image.py` 的 OCR 用例也据此整体 SKIP）；本机门禁仍完整覆盖。
