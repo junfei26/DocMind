@@ -20,6 +20,8 @@
    当前用户写权限，`pip` / `uv` 在解包阶段的临时目录直接 `PermissionError`。
 2. **未安装 pnpm / uv**：`npm` 可用，Python 为 3.14（非契约锁定的 3.11）。
 
+> **更新（2026-12-06）**：S-1 已完成，前端已迁移到 **pnpm 9.15.9**（`pnpm-lock.yaml` + `packageManager` + CI `pnpm/action-setup`）。下表"npm"为 M0 当时的环境限制，不再代表当前实现。
+
 ## 决策
 
 M0 采用**零第三方依赖**的最小实现，保证"能构建、能跑、能验收"，而不是先堆架构。

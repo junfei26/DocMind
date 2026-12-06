@@ -167,7 +167,7 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 
 | 编号 | 问题 | 位置 |
 | --- | --- | --- |
-| S-1 | 契约写 pnpm，M0 实际用 npm | `AGENTS.md §2.1`（已标注，M1 统一） |
+| S-1 | ~~契约写 pnpm，M0 实际用 npm~~ | 已解决（2026-12-06）：`pnpm-lock.yaml` + `packageManager: pnpm@9.15.9`，Wails/verify/audit/CI 全部切 pnpm，`package-lock.json` 删除 |
 | S-2 | ~~`docs/db-schema.md` 仍是规划态~~ | 已随 P0-2 更新为落地态（2026-11-24） |
 | S-3 | ~~纯文本的 `locator` 用了 `line:N`，契约 §7.3 未定义~~ | 已随 P1-1 登记进 §7.3（含 Word→para:N 理由，2026-11-24） |
 | S-4 | ~~`GetDiagnostics` / `E_NOT_IMPLEMENTED` 未纳入 §11-A 全部条目~~ | 已关闭（2026-12-06）：代码中已无 `GetDiagnostics`；`E_NOT_IMPLEMENTED` 仅作为保留错误码，§11-A 无需补齐 |

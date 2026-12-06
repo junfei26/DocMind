@@ -19,14 +19,14 @@ SQLite（app.db / index.db）、引擎打包为 `docmind-sidecar.exe`（onedir�
 选文件夹 → 扫描 → 建索引 → 提问 → SSE 流式回答 → 引用卡片 → 定位文件 → 关窗退出无残留
 ```
 
-**M0 的回答是"本地关键词检索摘要"，不是大模型生成**（界面有 `M0` 徽标明示）。
-模型、向量检索、PDF/Office/音频/图片解析在 M1 接入，
-取舍与收敛计划见 [docs/adr/0001-m0-scope.md](./docs/adr/0001-m0-scope.md)。
+当前版本已接入 LLM 流式回答、引用定位、PDF/Office/音频/图片解析与增量索引；
+模型或 Key 未配置时回退本地检索摘要。取舍与演进记录见
+[docs/adr/0001-m0-scope.md](./docs/adr/0001-m0-scope.md)。
 
 ## 快速开始
 
 ```powershell
-# 0) 环境（Go 1.23+ / Node 20+ / Python 3.11+ / wails CLI / uv）
+# 0) 环境（Go 1.26.11+ / Node 24+ / pnpm 9.15.9 / Python 3.11+ / wails CLI / uv）
 #    uv 负责引擎的 Python 依赖（没有就先 python -m pip install uv）
 wails doctor
 
@@ -45,7 +45,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify.ps1
 ```
 
 直接体验（不开发）：双击 `build\bin\DocMind.exe`。首次运行会在
-`%LOCALAPPDATA%\DocMind\` 建数据目录；引擎由应用自动拉起（M0 用 `python -m docmind`，
+`%LOCALAPPDATA%\DocMind\` 建数据目录；引擎由应用自动拉起（开发态回退 `python -m docmind`，
 打包成 `docmind-sidecar.exe` 后自动优先使用 exe）。
 
 第一次构建会下载 Go 模块与前端依赖。`verify.ps1` 会把每个步骤标成
