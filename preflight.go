@@ -62,6 +62,8 @@ func probeWritable(dir string) error {
 // wails 在窗口创建失败时会直接 os.Exit，用户只看到"没反应"，
 // 所以这里提前拦住并给出可执行的提示。
 func preflight(dataDir string) error {
+	warnIfElevated()
+
 	webviewDir := filepath.Join(dataDir, "webview")
 	if err := os.MkdirAll(webviewDir, 0o755); err != nil {
 		return fmt.Errorf("WebView2 数据目录创建失败：%s\n（%v）\n\n安全软件可能拦截了该目录", webviewDir, err)
