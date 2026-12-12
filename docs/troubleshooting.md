@@ -58,6 +58,9 @@ Windows 不允许管理员进程激活 AppX 默认应用（如 Windows 11 的 No
 如果文件类型确实没有默认应用，「打开方式…」会弹出 Windows 应用选择框；「打开」失败时卡片会显示
 `E_INTERNAL · 无法打开文件`，不会再静默无反应。
 
+如果 Windows 的「打开方式」本身不弹框（部分 Win11/AppX 环境），使用引用卡片的 **「选择应用…」**：
+选 `C:\Windows\System32\notepad.exe`、浏览器或 VS Code 的 exe 即可直接打开，不依赖系统关联。
+
 ## 退出后还有 `docmind-sidecar` 进程
 
 正常情况下不会：Windows 用 Job Object 绑定进程树，引擎侧还有父进程监听双保险。

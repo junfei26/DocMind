@@ -183,7 +183,7 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 | S-14 | ~~泛化总结问句（「这个文件主要讲了什么」「帮我总结一下」）被严格检索挡成 no_hit~~ | 已解决（2026-12-06）：强总结意图且无内容词时，按文件多样性取向量候选（下限 0.25，每文件先取最高分）；含内容词仍先常规检索；smoke 断言覆盖至少 2 个文件 |
 | S-15 | ~~普通文件未执行 `ingest.max_file_mb`：600MB 文本会被读入并记为 failed~~ | 已修复（2026-12-12）：scan 在 sha256/parse 前统一大小守卫，超限按 skipped 计数并返回原因；单测 `test_scan_skips_file_over_max_size` 覆盖 |
 | S-16 | 大文件夹性能/边界验收 | 已验收 P2（2026-12-12）：5,000 files / 5.25GB 全量 421.4s、内存峰值 WS 280MB / Private 737MB；增量 1.1s；取消 1s；根目录丢失不软删；报告见 [`docs/perf/2026-12-12-large-folder.md`](perf/2026-12-12-large-folder.md)。P1/UI 层未自动化，待真实窗口手工确认 |
-| S-17 | ~~引用卡片「定位」点击无反应，「打开」偶发失败，且无法选择应用~~ | 已修复（2026-12-12）：定位改为 `explorer.exe /select,` + **独立路径参数**（拼接形式会被 Explorer 静默忽略）；默认打开用 `ShellExecuteW`，失败回退资源管理器；新增 `OpenFileWith` 与「打开方式…」，优先 `SHOpenWithDialog`（STA + COM）、回退 `OpenWith.exe`/`openas`；启动时检测管理员权限并提示；错误在卡片内显示并写 WARN 日志 |
+| S-17 | ~~引用卡片「定位」点击无反应，「打开」偶发失败，且无法选择应用~~ | 已修复（2026-12-12）：定位改为 `explorer.exe /select,` + **独立路径参数**（拼接形式会被 Explorer 静默忽略）；默认打开用 `ShellExecuteW`，失败回退资源管理器；新增「选择应用…」：文件选择器选任意 `.exe` 后直接启动（不依赖系统关联/OpenWith），Windows OpenWith 保留为兼容入口；错误在卡片内显示并写 WARN 日志 |
 
 ---
 
