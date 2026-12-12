@@ -61,6 +61,9 @@ Windows 不允许管理员进程激活 AppX 默认应用（如 Windows 11 的 No
 如果 Windows 的「打开方式」本身不弹框（部分 Win11/AppX 环境），使用引用卡片的 **「选择应用…」**：
 选 `C:\Windows\System32\notepad.exe`、浏览器或 VS Code 的 exe 即可直接打开，不依赖系统关联。
 
+如果外部应用窗口在当前会话完全不可见，使用引用卡片的 **「预览」**：文本/Markdown/JSON/CSV 直接显示，
+图片/PDF/音频在应用内渲染，不需要启动外部进程。
+
 ## 退出后还有 `docmind-sidecar` 进程
 
 正常情况下不会：Windows 用 Job Object 绑定进程树，引擎侧还有父进程监听双保险。
