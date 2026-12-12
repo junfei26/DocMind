@@ -706,6 +706,7 @@ RevealInExplorer(relPath string) error   // 绝对路径亦可；内部校验必
 OpenFile(relPath string) error
 OpenFileWith(relPath string) error   // 弹出 Windows“打开方式”选择框
 OpenWithApplication(relPath string) error   // 选择任意 .exe 打开文件（不依赖系统关联）
+ReadPreview(relPath string) (PreviewData, error)   // 内置预览：文本/图片/PDF/音频；只读、根目录校验
 GetSettings() (Settings, error)          // 永不返回 Key
 SaveSettings(s Settings) error
 SetAPIKey(provider, key string) error     // 写凭据管理器
