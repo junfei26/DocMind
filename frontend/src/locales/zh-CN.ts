@@ -58,6 +58,7 @@ export const t = {
   citationsTitle: '参考出处',
   locate: '定位',
   open: '打开',
+  openWith: '打开方式…',
   score: '相关度',
   copied: '已复制',
 

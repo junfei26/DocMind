@@ -16,6 +16,7 @@ import {
   ListRoots,
   ListSessions,
   OpenFile,
+  OpenFileWith,
   PickFiles,
   PickFolder,
   RemoveRoot,
@@ -117,6 +118,10 @@ export const api = {
 
   openFile(path: string): Promise<void> {
     return OpenFile(path) as Promise<void>
+  },
+
+  openFileWith(path: string): Promise<void> {
+    return OpenFileWith(path) as Promise<void>
   },
 
   // ---- 设置页（工作单 P2-1 §3.1；生成器签名见 wailsjs/go/binding/Binding.d.ts） ----

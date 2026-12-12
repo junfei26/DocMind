@@ -36,6 +36,8 @@ export function ListSessions(arg1:number):Promise<Array<model.Session>>;
 
 export function OpenFile(arg1:string):Promise<void>;
 
+export function OpenFileWith(arg1:string):Promise<void>;
+
 export function PickFiles():Promise<Array<string>>;
 
 export function PickFolder():Promise<string>;
