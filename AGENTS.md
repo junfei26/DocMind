@@ -66,7 +66,7 @@
 | 层 | 技术 | 主版本 | 选型理由 / 约束 |
 | --- | --- | --- | --- |
 | 桌面壳 P1 | **Wails v2** | v2.10.x | 单二进制、WebView2、Go 直连前端绑定；**禁用 v3 alpha** |
-| 语言 P1 | Go | 1.26.11（`go.mod` 锁定；含 stdlib 安全补丁，govulncheck 要求） | 禁止使用新版本独有语法/标准库 |
+| 语言 P1 | Go | 1.26.12（`go.mod` 锁定；含 stdlib 安全补丁，govulncheck 要求） | 禁止使用新版本独有语法/标准库 |
 | 前端 P3 | Vue 3 + TypeScript + Vite | Vue 3.5 / TS 5.6 / Vite 6 | `strict: true`、`noUncheckedIndexedAccess: true` |
 | 状态 | Pinia | 2.x | 禁止引入 Vuex |
 | 样式 | 原生 CSS + CSS 变量（scoped） | — | 不引入 Tailwind/UI 框架，避免风格漂移 |
@@ -593,7 +593,7 @@ cd sidecar; uv run python -m docmind --host 127.0.0.1 --port 8765 --token devt0k
 | 检查 | 命令 | 期望 |
 | --- | --- | --- |
 | Wails 环境 | `wails doctor` | 全部 `SUCCESS`（含 WebView2） |
-| Go | `go version` | ≥ go1.26.11（含 stdlib 安全补丁） |
+| Go | `go version` | ≥ go1.26.12（含 stdlib 安全补丁） |
 | Node/pnpm | `node -v; pnpm -v` | Node 24.x（jsdom 31 要求 ≥22.22.2；本机 24.20）/ pnpm 9.15.9 |
 | Python/uv | `uv --version; uv run python -V` | uv ≥ 0.13（`uv audit` 要求，P2-4）/ Python 3.11.x |
 
