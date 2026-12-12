@@ -704,6 +704,7 @@ ListMessages(sessionID string, limit int) ([]Message, error)   // 最新 N 条�
 CancelAsk(messageID string) error
 RevealInExplorer(relPath string) error   // 绝对路径亦可；内部校验必须落在已授权根内
 OpenFile(relPath string) error
+OpenFileWith(relPath string) error   // 弹出 Windows“打开方式”选择框
 GetSettings() (Settings, error)          // 永不返回 Key
 SaveSettings(s Settings) error
 SetAPIKey(provider, key string) error     // 写凭据管理器
