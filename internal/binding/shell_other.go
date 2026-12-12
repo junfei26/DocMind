@@ -11,3 +11,7 @@ func shellOpen(string, bool) error {
 func shellReveal(string) error {
 	return fmt.Errorf("定位文件仅支持 Windows")
 }
+
+func shellExecuteApplication(string, string) error {
+	return fmt.Errorf("指定应用打开仅支持 Windows")
+}

@@ -116,12 +116,40 @@ func shellExecute(path, verb string) error {
 }
 
 // shellReveal 在资源管理器中选中文件。Explorer 要求 “/select,” 与路径分成两个参数；
-// 拼成一个 “/select,<path>” 会被静默忽略，表现为“定位没反应”。
+// 拼成一个 “/select,<path>” 会被静默忽略。
 func shellReveal(path string) error {
 	cmd := exec.Command("explorer.exe", "/select,", path)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	go func() { _ = cmd.Wait() }()
+	return nil
+}
+
+// shellExecuteApplication 用 Shell 启动指定 exe，参数为文件路径；避免子进程继承隐藏窗口。
+func shellExecuteApplication(app, file string) error {
+	appPtr, err := windows.UTF16PtrFromString(app)
+	if err != nil {
+		return err
+	}
+	params, err := windows.UTF16PtrFromString(`"` + file + `"`)
+	if err != nil {
+		return err
+	}
+	verb, err := windows.UTF16PtrFromString("open")
+	if err != nil {
+		return err
+	}
+	ret, _, callErr := procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(verb)),
+		uintptr(unsafe.Pointer(appPtr)),
+		uintptr(unsafe.Pointer(params)),
+		0,
+		swShowNormal,
+	)
+	if ret <= 32 {
+		return fmt.Errorf("ShellExecuteW(app) 失败（code %d）：%v", ret, callErr)
+	}
 	return nil
 }

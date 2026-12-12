@@ -925,6 +925,7 @@ func (b *Binding) RevealInExplorer(path string) error {
 		return apperr.New(apperr.CodeNotFound, "文件已不存在",
 			apperr.Hint("文件可能已被移动或删除"))
 	}
+	b.infoPathAction("定位请求", abs)
 	if err := shellReveal(abs); err != nil {
 		b.warnPathAction("定位文件失败", abs, err)
 		return apperr.Wrap(err, apperr.CodeInternal, "无法定位文件")
@@ -942,6 +943,7 @@ func (b *Binding) OpenFile(path string) error {
 		return apperr.New(apperr.CodeNotFound, "文件已不存在",
 			apperr.Hint("文件可能已被移动或删除"))
 	}
+	b.infoPathAction("打开请求", abs)
 	if err := shellOpen(abs, false); err != nil {
 		b.warnPathAction("打开文件失败", abs, err)
 		return apperr.Wrap(err, apperr.CodeInternal, "无法打开文件")
@@ -976,6 +978,7 @@ func (b *Binding) OpenWithApplication(path string) error {
 		return apperr.New(apperr.CodeNotFound, "文件已不存在",
 			apperr.Hint("文件可能已被移动或删除"))
 	}
+	b.infoPathAction("选择应用请求", abs)
 	ctx := b.wailsCtx()
 	if ctx == nil {
 		return apperr.New(apperr.CodeInternal, "窗口尚未就绪")
@@ -987,11 +990,13 @@ func (b *Binding) OpenWithApplication(path string) error {
 		},
 	})
 	if err != nil {
+		b.warnPathAction("应用选择框失败", abs, err)
 		return apperr.Wrap(err, apperr.CodeInternal, "打开应用选择框失败")
 	}
 	if strings.TrimSpace(appPath) == "" {
 		return nil // 用户取消
 	}
+	b.infoPathAction("已选择应用", appPath)
 	appAbs, err := security.Abs(appPath)
 	if err != nil {
 		return apperr.Wrap(err, apperr.CodeInputInvalid, "应用路径非法")
@@ -1003,11 +1008,19 @@ func (b *Binding) OpenWithApplication(path string) error {
 	if !strings.EqualFold(filepath.Ext(appAbs), ".exe") {
 		return apperr.New(apperr.CodeInputInvalid, "请选择 .exe 应用程序")
 	}
+	// 优先走 Shell，确保子进程在用户桌面正常显示；失败再直接启动。
+	if err := shellExecuteApplication(appAbs, abs); err == nil {
+		b.infoPathAction("已用 Shell 启动应用", appAbs)
+		return nil
+	} else {
+		b.warnPathAction("Shell 启动指定应用失败，改直接启动", appAbs, err)
+	}
 	cmd := exec.Command(appAbs, abs)
 	if err := cmd.Start(); err != nil {
 		b.warnPathAction("指定应用打开失败", abs, err)
 		return apperr.Wrap(err, apperr.CodeInternal, "无法用指定应用打开文件")
 	}
+	b.infoPathAction("已启动应用", appAbs)
 	go func() { _ = cmd.Wait() }()
 	return nil
 }
@@ -1015,6 +1028,12 @@ func (b *Binding) OpenWithApplication(path string) error {
 func (b *Binding) warnPathAction(message, abs string, err error) {
 	if b.deps.Logger != nil {
 		b.deps.Logger.Warn(message, "path", security.Redact(abs), "err", err.Error())
+	}
+}
+
+func (b *Binding) infoPathAction(message, abs string) {
+	if b.deps.Logger != nil {
+		b.deps.Logger.Info(message, "path", security.Redact(abs))
 	}
 }
 
