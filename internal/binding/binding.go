@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -915,6 +914,7 @@ func (b *Binding) DownloadAudioModel(name string) (model.AudioModelStatus, error
 }
 
 // RevealInExplorer 在资源管理器中定位文件（校验必须落在已授权根内）。
+// RevealInExplorer 在资源管理器中定位文件。
 func (b *Binding) RevealInExplorer(path string) error {
 	abs, err := b.resolvePath(path)
 	if err != nil {
@@ -924,11 +924,10 @@ func (b *Binding) RevealInExplorer(path string) error {
 		return apperr.New(apperr.CodeNotFound, "文件已不存在",
 			apperr.Hint("文件可能已被移动或删除"))
 	}
-	cmd := exec.Command("explorer.exe", "/select,"+abs)
-	if err := cmd.Start(); err != nil {
-		return apperr.Wrap(err, apperr.CodeInternal, "无法打开资源管理器")
+	if err := shellReveal(abs); err != nil {
+		b.warnPathAction("定位文件失败", abs, err)
+		return apperr.Wrap(err, apperr.CodeInternal, "无法定位文件")
 	}
-	go func() { _ = cmd.Wait() }()
 	return nil
 }
 
@@ -938,12 +937,38 @@ func (b *Binding) OpenFile(path string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", abs)
-	if err := cmd.Start(); err != nil {
+	if _, statErr := os.Stat(abs); statErr != nil {
+		return apperr.New(apperr.CodeNotFound, "文件已不存在",
+			apperr.Hint("文件可能已被移动或删除"))
+	}
+	if err := shellOpen(abs, false); err != nil {
+		b.warnPathAction("打开文件失败", abs, err)
 		return apperr.Wrap(err, apperr.CodeInternal, "无法打开文件")
 	}
-	go func() { _ = cmd.Wait() }()
 	return nil
+}
+
+// OpenFileWith 弹出 Windows“打开方式”对话框，让用户选择应用。
+func (b *Binding) OpenFileWith(path string) error {
+	abs, err := b.resolvePath(path)
+	if err != nil {
+		return err
+	}
+	if _, statErr := os.Stat(abs); statErr != nil {
+		return apperr.New(apperr.CodeNotFound, "文件已不存在",
+			apperr.Hint("文件可能已被移动或删除"))
+	}
+	if err := shellOpen(abs, true); err != nil {
+		b.warnPathAction("打开方式失败", abs, err)
+		return apperr.Wrap(err, apperr.CodeInternal, "无法打开“打开方式”对话框")
+	}
+	return nil
+}
+
+func (b *Binding) warnPathAction(message, abs string, err error) {
+	if b.deps.Logger != nil {
+		b.deps.Logger.Warn(message, "path", security.Redact(abs), "err", err.Error())
+	}
 }
 
 func (b *Binding) resolvePath(path string) (string, error) {
