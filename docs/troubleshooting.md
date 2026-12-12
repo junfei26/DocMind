@@ -37,8 +37,26 @@
 
 ## 引用点了没反应
 
-`RevealInExplorer` / `OpenFile` 会校验目标必须位于已授权根目录内，
+`RevealInExplorer` / `OpenFile` / `OpenFileWith` 会校验目标必须位于已授权根目录内，
 不在范围内返回 `E_INPUT_INVALID`。如果文件被移动或删除，返回 `E_NOT_FOUND`。
+
+如果日志里出现：
+
+```
+ShellExecuteW(open) 失败（code 5）：Access is denied.
+```
+
+或 `.json` 等无默认关联文件出现 `Server execution failed`，通常是 **DocMind 以管理员权限运行**：
+Windows 不允许管理员进程激活 AppX 默认应用（如 Windows 11 的 Notepad）或弹出“打开方式”。
+
+处置：
+
+1. 关闭 DocMind；
+2. 从**资源管理器双击** `DocMind.exe`，或从普通权限终端启动（不要用“以管理员身份运行”）；
+3. 重新点「定位 / 打开方式…」。启动时若检测到管理员权限，会有一次权限提示。
+
+如果文件类型确实没有默认应用，「打开方式…」会弹出 Windows 应用选择框；「打开」失败时卡片会显示
+`E_INTERNAL · 无法打开文件`，不会再静默无反应。
 
 ## 退出后还有 `docmind-sidecar` 进程
 
