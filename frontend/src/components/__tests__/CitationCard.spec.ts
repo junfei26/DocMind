@@ -7,7 +7,8 @@ import type { Citation } from '../../types/models'
 const apiMock = vi.hoisted(() => ({
   revealInExplorer: vi.fn(),
   openFile: vi.fn(),
-  openWithApplication: vi.fn()
+  openWithApplication: vi.fn(),
+  readPreview: vi.fn()
 }))
 vi.mock('../../api/binding', () => ({ api: apiMock }))
 
@@ -61,6 +62,23 @@ describe('CitationCard', () => {
     await findButton(wrapper, '打开').trigger('click')
     expect(apiMock.openFile).toHaveBeenCalledTimes(1)
     expect(apiMock.openFile).toHaveBeenCalledWith('D:\\docs\\合同\\采购合同.pdf')
+  })
+
+  it('点击预览_调用_readPreview_一次且传_abs_path', async () => {
+    apiMock.readPreview.mockResolvedValueOnce({
+      kind: 'text',
+      mime: 'text/plain; charset=utf-8',
+      text: '预览内容',
+      size: 12,
+      truncated: false
+    })
+    const wrapper = mount(CitationCard, { props: { citation: citationFixture() }, attachTo: document.body })
+    await findButton(wrapper, '预览').trigger('click')
+    await flushPromises()
+    expect(apiMock.readPreview).toHaveBeenCalledTimes(1)
+    expect(apiMock.readPreview).toHaveBeenCalledWith('D:\\docs\\合同\\采购合同.pdf')
+    expect(document.body.textContent).toContain('预览内容')
+    wrapper.unmount()
   })
 
   it('点击选择应用_调用_openWithApplication_一次且传_abs_path', async () => {

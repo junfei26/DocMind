@@ -3,14 +3,33 @@ import { ref } from 'vue'
 import { api } from '../api/binding'
 import { toAppError } from '../api/errors'
 import { t } from '../locales/zh-CN'
-import type { Citation } from '../types/models'
+import type { Citation, PreviewData } from '../types/models'
+import PreviewModal from './PreviewModal.vue'
 
 const props = defineProps<{ citation: Citation }>()
 const failed = ref('')
+const previewOpen = ref(false)
+const previewLoading = ref(false)
+const previewError = ref('')
+const previewData = ref<PreviewData | null>(null)
 
 function errorText(e: unknown): string {
   const err = toAppError(e)
   return err.hint ? `${err.code} · ${err.message} · ${err.hint}` : `${err.code} · ${err.message}`
+}
+
+async function preview(): Promise<void> {
+  previewOpen.value = true
+  previewLoading.value = true
+  previewError.value = ''
+  previewData.value = null
+  try {
+    previewData.value = await api.readPreview(props.citation.abs_path)
+  } catch (e) {
+    previewError.value = errorText(e)
+  } finally {
+    previewLoading.value = false
+  }
 }
 
 async function locate(): Promise<void> {
@@ -55,6 +74,7 @@ async function openWith(): Promise<void> {
     <footer class="dm-cite__foot">
       <code class="dm-cite__path" :title="citation.abs_path">{{ citation.rel_path }}</code>
       <span class="dm-cite__actions">
+        <button type="button" class="dm-btn dm-btn--ghost" @click="preview">{{ t.preview }}</button>
         <button type="button" class="dm-btn dm-btn--ghost" @click="locate">{{ t.locate }}</button>
         <button type="button" class="dm-btn dm-btn--ghost" @click="open">{{ t.open }}</button>
         <button type="button" class="dm-btn dm-btn--ghost" @click="openWith">{{ t.chooseApp }}</button>
@@ -62,5 +82,14 @@ async function openWith(): Promise<void> {
     </footer>
 
     <p v-if="failed" class="dm-cite__error">{{ failed }}</p>
+
+    <PreviewModal
+      :open="previewOpen"
+      :title="citation.display_name"
+      :loading="previewLoading"
+      :error="previewError"
+      :data="previewData"
+      @close="previewOpen = false"
+    />
   </figure>
 </template>

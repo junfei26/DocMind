@@ -74,6 +74,30 @@ export namespace binding {
 		    return a;
 		}
 	}
+	export class PreviewData {
+	    kind: string;
+	    mime: string;
+	    text?: string;
+	    data_url?: string;
+	    size: number;
+	    truncated: boolean;
+	    message?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PreviewData(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.kind = source["kind"];
+	        this.mime = source["mime"];
+	        this.text = source["text"];
+	        this.data_url = source["data_url"];
+	        this.size = source["size"];
+	        this.truncated = source["truncated"];
+	        this.message = source["message"];
+	    }
+	}
 	export class Settings {
 	    llm: config.LLM;
 	    rag: config.RAG;

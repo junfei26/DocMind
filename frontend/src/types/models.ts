@@ -23,6 +23,18 @@ export interface Citation {
   score: number
 }
 
+export type PreviewKind = 'text' | 'image' | 'pdf' | 'audio' | 'unsupported'
+
+export interface PreviewData {
+  kind: PreviewKind
+  mime: string
+  text?: string
+  data_url?: string
+  size: number
+  truncated: boolean
+  message?: string
+}
+
 export type SidecarState = 'starting' | 'ready' | 'degraded' | 'failed'
 
 export interface SidecarStatus {

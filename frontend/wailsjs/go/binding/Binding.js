@@ -82,6 +82,10 @@ export function PickFolder() {
   return window['go']['binding']['Binding']['PickFolder']();
 }
 
+export function ReadPreview(arg1) {
+  return window['go']['binding']['Binding']['ReadPreview'](arg1);
+}
+
 export function RemoveRoot(arg1) {
   return window['go']['binding']['Binding']['RemoveRoot'](arg1);
 }

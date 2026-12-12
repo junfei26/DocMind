@@ -44,6 +44,8 @@ export function PickFiles():Promise<Array<string>>;
 
 export function PickFolder():Promise<string>;
 
+export function ReadPreview(arg1:string):Promise<binding.PreviewData>;
+
 export function RemoveRoot(arg1:string):Promise<void>;
 
 export function RenameSession(arg1:string,arg2:string):Promise<void>;

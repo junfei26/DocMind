@@ -60,6 +60,11 @@ export const t = {
   open: '打开',
   openWith: '打开方式…',
   chooseApp: '选择应用…',
+  preview: '预览',
+  previewLoading: '正在加载预览…',
+  previewUnsupported: '该格式暂不支持内置预览。',
+  previewTruncated: '文件较大，仅显示前 2MB。',
+  previewClose: '关闭预览',
   score: '相关度',
   copied: '已复制',
 

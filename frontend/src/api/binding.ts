@@ -20,6 +20,7 @@ import {
   OpenWithApplication,
   PickFiles,
   PickFolder,
+  ReadPreview,
   RemoveRoot,
   RenameSession,
   RestartSidecar,
@@ -34,6 +35,7 @@ import type {
   AudioModelStatus,
   Diagnostics,
   Message,
+  PreviewData,
   Root,
   Session,
   Settings,
@@ -127,6 +129,10 @@ export const api = {
 
   openWithApplication(path: string): Promise<void> {
     return OpenWithApplication(path) as Promise<void>
+  },
+
+  readPreview(path: string): Promise<PreviewData> {
+    return ReadPreview(path) as Promise<PreviewData>
   },
 
   // ---- 设置页（工作单 P2-1 §3.1；生成器签名见 wailsjs/go/binding/Binding.d.ts） ----
