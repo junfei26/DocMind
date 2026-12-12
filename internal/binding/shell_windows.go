@@ -5,6 +5,7 @@ package binding
 import (
 	"fmt"
 	"os/exec"
+	"runtime"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -14,29 +15,36 @@ const (
 	swShowNormal            = 1
 	coinitApartmentThreaded = 0x2
 	rpcEChangedMode         = 0x80010106
+	oaifAllowRegistration   = 0x1
+	oaifExec                = 0x4
 )
 
 var (
 	shell32 = windows.NewLazySystemDLL("shell32.dll")
 	ole32   = windows.NewLazySystemDLL("ole32.dll")
 
-	procShellExecuteW              = shell32.NewProc("ShellExecuteW")
-	procSHParseDisplayName         = shell32.NewProc("SHParseDisplayName")
-	procSHOpenFolderAndSelectItems = shell32.NewProc("SHOpenFolderAndSelectItems")
-	procCoInitializeEx             = ole32.NewProc("CoInitializeEx")
-	procCoUninitialize             = ole32.NewProc("CoUninitialize")
-	procCoTaskMemFree              = ole32.NewProc("CoTaskMemFree")
+	procShellExecuteW    = shell32.NewProc("ShellExecuteW")
+	procSHOpenWithDialog = shell32.NewProc("SHOpenWithDialog")
+	procCoInitializeEx   = ole32.NewProc("CoInitializeEx")
+	procCoUninitialize   = ole32.NewProc("CoUninitialize")
 )
+
+// openasInfo 对应 Windows OPENASINFO；x64 下两个指针 + DWORD 共 24 字节。
+type openasInfo struct {
+	file  *uint16
+	class *uint16
+	flags uint32
+	_     uint32
+}
 
 // shellOpen 用 Windows Shell 打开文件；openAs=true 时弹出“打开方式”选择框。
 func shellOpen(path string, openAs bool) error {
 	if openAs {
-		// OpenWith.exe 是 Windows 自带的“打开方式”选择器；
-		// 提权进程直接 Set 默认应用可能失败，因此再回退旧入口。
-		if err := startDetached("OpenWith.exe", path); err == nil {
+		if err := showOpenWithDialog(path); err == nil {
 			return nil
 		}
-		if err := startDetached("rundll32.exe", "shell32.dll,OpenAs_RunDLL", path); err == nil {
+		// 旧系统/无 SHOpenWithDialog 时回退传统入口。
+		if err := startDetached("OpenWith.exe", path); err == nil {
 			return nil
 		}
 		return shellExecute(path, "openas")
@@ -44,8 +52,35 @@ func shellOpen(path string, openAs bool) error {
 	if err := shellExecute(path, "open"); err == nil {
 		return nil
 	}
-	// AppX 默认应用在管理员进程里激活常被拒绝；交给已是普通权限的 Explorer 处理。
+	// AppX 默认应用在部分进程里激活被拒绝；交给已是普通权限的 Explorer 处理。
 	return startDetached("explorer.exe", path)
+}
+
+// showOpenWithDialog 调用 Windows 的“打开方式”选择框。
+func showOpenWithDialog(path string) error {
+	// SHOpenWithDialog 要求调用线程初始化 COM；绑定线程未必已初始化。
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	hrInit, _, _ := procCoInitializeEx.Call(0, coinitApartmentThreaded)
+	if hrInit == 0 {
+		defer func() { _, _, _ = procCoUninitialize.Call() }()
+	} else if hrInit != 1 && hrInit != rpcEChangedMode {
+		return fmt.Errorf("CoInitializeEx 失败（0x%x）", uint32(hrInit))
+	}
+
+	filePtr, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return err
+	}
+	info := openasInfo{
+		file:  filePtr,
+		flags: oaifAllowRegistration | oaifExec,
+	}
+	hr, _, _ := procSHOpenWithDialog.Call(0, uintptr(unsafe.Pointer(&info)))
+	if hr != 0 {
+		return fmt.Errorf("SHOpenWithDialog 失败（0x%x）", uint32(hr))
+	}
+	return nil
 }
 
 func startDetached(name string, args ...string) error {
@@ -80,48 +115,13 @@ func shellExecute(path, verb string) error {
 	return nil
 }
 
-// shellReveal 在资源管理器中选中文件；优先用 SHOpenFolderAndSelectItems，失败回退 explorer。
+// shellReveal 在资源管理器中选中文件。Explorer 要求 “/select,” 与路径分成两个参数；
+// 拼成一个 “/select,<path>” 会被静默忽略，表现为“定位没反应”。
 func shellReveal(path string) error {
-	if err := revealViaShell(path); err == nil {
-		return nil
-	}
-	cmd := exec.Command("explorer.exe", "/select,"+path)
+	cmd := exec.Command("explorer.exe", "/select,", path)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	go func() { _ = cmd.Wait() }()
-	return nil
-}
-func revealViaShell(path string) error {
-	// SHParseDisplayName/SHOpenFolderAndSelectItems 需要 COM。
-	hr, _, _ := procCoInitializeEx.Call(0, coinitApartmentThreaded)
-	if hr == 0 {
-		defer func() { _, _, _ = procCoUninitialize.Call() }()
-	}
-	if hr != 0 && hr != 1 && hr != rpcEChangedMode {
-		return fmt.Errorf("CoInitializeEx 失败（0x%x）", uint32(hr))
-	}
-
-	pathPtr, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return err
-	}
-	var pidl uintptr
-	hr, _, _ = procSHParseDisplayName.Call(
-		uintptr(unsafe.Pointer(pathPtr)),
-		0,
-		uintptr(unsafe.Pointer(&pidl)),
-		0,
-		0,
-	)
-	if hr != 0 || pidl == 0 {
-		return fmt.Errorf("SHParseDisplayName 失败（0x%x）", uint32(hr))
-	}
-	defer func() { _, _, _ = procCoTaskMemFree.Call(pidl) }()
-
-	hr, _, _ = procSHOpenFolderAndSelectItems.Call(pidl, 0, 0, 0)
-	if hr != 0 {
-		return fmt.Errorf("SHOpenFolderAndSelectItems 失败（0x%x）", uint32(hr))
-	}
 	return nil
 }
