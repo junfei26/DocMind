@@ -13,6 +13,9 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 . (Join-Path $PSScriptRoot 'env.ps1')
 
+# CI runner 常以管理员权限运行；启动提示是阻塞式消息框，自动化必须跳过。
+$env:DOCMIND_SKIP_ELEVATION_WARNING = '1'
+
 # P2-5：CI（GitHub runner 不保证有中文 OCR 语言包）设 DOCMIND_SMOKE_SKIP_IMAGE=1 时，
 # 用不含 sample.png 的临时语料建索引并跳过图片断言；不设时本地行为完全不变。
 $script:skipImage = ($env:DOCMIND_SMOKE_SKIP_IMAGE -eq '1')

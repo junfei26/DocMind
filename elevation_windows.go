@@ -2,11 +2,21 @@
 
 package main
 
-import "golang.org/x/sys/windows"
+import (
+	"fmt"
+	"os"
+
+	"golang.org/x/sys/windows"
+)
 
 // warnIfElevated 解释“打开/定位没反应”的环境原因：管理员进程无法激活 AppX 默认应用。
 func warnIfElevated() {
 	if !windows.GetCurrentProcessToken().IsElevated() {
+		return
+	}
+	// CI/冒烟是无人点击的自动化环境：不能弹阻塞式消息框。
+	if os.Getenv("DOCMIND_SKIP_ELEVATION_WARNING") == "1" || os.Getenv("CI") == "true" {
+		fmt.Fprintln(os.Stderr, "DocMind elevated: skip interactive warning (automation)")
 		return
 	}
 	showInfoBox("DocMind 权限提示",
