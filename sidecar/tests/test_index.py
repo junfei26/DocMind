@@ -54,6 +54,33 @@ def test_migration_creates_all_tables(tmp_path: Path) -> None:
         store.close()
 
 
+def test_scan_skips_file_over_max_size(tmp_path: Path) -> None:
+    """§7.2：超过 max_file_mb 的文件应 skipped，不读取/不解析。"""
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    (corpus / "big.txt").write_bytes(b"x" * (2 * 1024 * 1024))
+    store = IndexStore(tmp_path / "data")
+    try:
+        jobs = JobRegistry()
+        jobs.create("job-big")
+        store.scan(
+            [RootSpec(id="r1", path=str(corpus), display_name="corpus")],
+            jobs,
+            "job-big",
+            max_file_mb=1,
+        )
+        job = jobs.get("job-big")
+        assert job is not None
+        assert job["state"] == "done"
+        assert job["indexed"] == 0
+        assert job["skipped"] == 1
+        assert job["failed"] == 0
+        assert any("超过大小上限" in reason for reason in job["reasons"])
+        assert store.stats()["files"] == 0
+    finally:
+        store.close()
+
+
 def test_scan_and_search_returns_citation(tmp_path: Path) -> None:
     corpus = _make_corpus(tmp_path)
     store = IndexStore(tmp_path / "data")

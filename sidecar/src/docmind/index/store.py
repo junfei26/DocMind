@@ -415,6 +415,15 @@ class IndexStore:
                 except OSError:
                     stat = None
                 if stat is not None:
+                    # §7.2：超限文件在 sha256/parse 前跳过，避免读入大文件
+                    if stat.st_size > max_file_mb * 1024 * 1024:
+                        jobs.update(
+                            job_id,
+                            skipped=_get_int(jobs, job_id, "skipped") + 1,
+                            done=index,
+                        )
+                        jobs.add_reason(job_id, f"{rel}: 超过大小上限 {max_file_mb}MB")
+                        continue
                     row = self._get_file_row(doc_id)
                     if row is not None and row["deleted_at"] is None:
                         if row["size"] == stat.st_size and row["mtime_ns"] == stat.st_mtime_ns:
