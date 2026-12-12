@@ -70,6 +70,10 @@ export function OpenFileWith(arg1) {
   return window['go']['binding']['Binding']['OpenFileWith'](arg1);
 }
 
+export function OpenWithApplication(arg1) {
+  return window['go']['binding']['Binding']['OpenWithApplication'](arg1);
+}
+
 export function PickFiles() {
   return window['go']['binding']['Binding']['PickFiles']();
 }

@@ -34,7 +34,7 @@ async function open(): Promise<void> {
 async function openWith(): Promise<void> {
   failed.value = ''
   try {
-    await api.openFileWith(props.citation.abs_path)
+    await api.openWithApplication(props.citation.abs_path)
   } catch (e) {
     failed.value = errorText(e)
   }
@@ -57,7 +57,7 @@ async function openWith(): Promise<void> {
       <span class="dm-cite__actions">
         <button type="button" class="dm-btn dm-btn--ghost" @click="locate">{{ t.locate }}</button>
         <button type="button" class="dm-btn dm-btn--ghost" @click="open">{{ t.open }}</button>
-        <button type="button" class="dm-btn dm-btn--ghost" @click="openWith">{{ t.openWith }}</button>
+        <button type="button" class="dm-btn dm-btn--ghost" @click="openWith">{{ t.chooseApp }}</button>
       </span>
     </footer>
 

@@ -7,7 +7,7 @@ import type { Citation } from '../../types/models'
 const apiMock = vi.hoisted(() => ({
   revealInExplorer: vi.fn(),
   openFile: vi.fn(),
-  openFileWith: vi.fn()
+  openWithApplication: vi.fn()
 }))
 vi.mock('../../api/binding', () => ({ api: apiMock }))
 
@@ -63,11 +63,11 @@ describe('CitationCard', () => {
     expect(apiMock.openFile).toHaveBeenCalledWith('D:\\docs\\合同\\采购合同.pdf')
   })
 
-  it('点击打开方式_调用_openFileWith_一次且传_abs_path', async () => {
+  it('点击选择应用_调用_openWithApplication_一次且传_abs_path', async () => {
     const wrapper = mount(CitationCard, { props: { citation: citationFixture() } })
-    await findButton(wrapper, '打开方式…').trigger('click')
-    expect(apiMock.openFileWith).toHaveBeenCalledTimes(1)
-    expect(apiMock.openFileWith).toHaveBeenCalledWith('D:\\docs\\合同\\采购合同.pdf')
+    await findButton(wrapper, '选择应用…').trigger('click')
+    expect(apiMock.openWithApplication).toHaveBeenCalledTimes(1)
+    expect(apiMock.openWithApplication).toHaveBeenCalledWith('D:\\docs\\合同\\采购合同.pdf')
     expect(apiMock.openFile).not.toHaveBeenCalled()
   })
 
