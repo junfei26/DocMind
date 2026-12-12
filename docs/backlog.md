@@ -181,6 +181,8 @@ FTS5 中文 bigram + BM25、RRF 融合；OpenAI 兼容 SSE 流式回答（`/v1/q
 | S-12 | ~~bigram 检索对自然问句覆盖不足（如「图片里写了什么」被守卫拦截）~~ | 已解决（2026-12-06）：常规两路为空且问题点名图片/音频时，按模态回退到该模态文件的向量候选（下限 0.2）；`图片里写了什么`→`sample.png`、`音频里说了什么`→`sample.mp3`，无关问题仍 no_hit；smoke 两条断言 + `test_retrieval_modality.py` 覆盖，契约见 AGENTS §7.4 |
 | S-13 | ~~`POST /v1/index/compact` 未实现：软删 chunk 占空间~~ | 已解决（2026-12-06）：实现 `IndexStore.compact()`（清理软删 files/chunks + VACUUM，幂等），新增 `POST /v1/index/compact` 返回 `{chunks_purged, files_purged}`，openapi/单测/HTTP E2E 覆盖（软删 1 文件 → `1/1`，二次调用 `0/0`） |
 | S-14 | ~~泛化总结问句（「这个文件主要讲了什么」「帮我总结一下」）被严格检索挡成 no_hit~~ | 已解决（2026-12-06）：强总结意图且无内容词时，按文件多样性取向量候选（下限 0.25，每文件先取最高分）；含内容词仍先常规检索；smoke 断言覆盖至少 2 个文件 |
+| S-15 | ~~普通文件未执行 `ingest.max_file_mb`：600MB 文本会被读入并记为 failed~~ | 已修复（2026-12-12）：scan 在 sha256/parse 前统一大小守卫，超限按 skipped 计数并返回原因；单测 `test_scan_skips_file_over_max_size` 覆盖 |
+| S-16 | 大文件夹性能/边界验收 | 已验收 P2（2026-12-12）：5,000 files / 5.25GB 全量 421.4s、内存峰值 WS 280MB / Private 737MB；增量 1.1s；取消 1s；根目录丢失不软删；报告见 [`docs/perf/2026-12-12-large-folder.md`](perf/2026-12-12-large-folder.md)。P1/UI 层未自动化，待真实窗口手工确认 |
 
 ---
 
