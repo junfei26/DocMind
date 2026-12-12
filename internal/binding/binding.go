@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -962,6 +963,52 @@ func (b *Binding) OpenFileWith(path string) error {
 		b.warnPathAction("打开方式失败", abs, err)
 		return apperr.Wrap(err, apperr.CodeInternal, "无法打开“打开方式”对话框")
 	}
+	return nil
+}
+
+// OpenWithApplication 让用户选择一个 .exe，并用它打开当前文件（不依赖系统关联）。
+func (b *Binding) OpenWithApplication(path string) error {
+	abs, err := b.resolvePath(path)
+	if err != nil {
+		return err
+	}
+	if _, statErr := os.Stat(abs); statErr != nil {
+		return apperr.New(apperr.CodeNotFound, "文件已不存在",
+			apperr.Hint("文件可能已被移动或删除"))
+	}
+	ctx := b.wailsCtx()
+	if ctx == nil {
+		return apperr.New(apperr.CodeInternal, "窗口尚未就绪")
+	}
+	appPath, err := wailsrt.OpenFileDialog(ctx, wailsrt.OpenDialogOptions{
+		Title: "选择用于打开该文件的应用",
+		Filters: []wailsrt.FileFilter{
+			{DisplayName: "应用程序 (*.exe)", Pattern: "*.exe"},
+		},
+	})
+	if err != nil {
+		return apperr.Wrap(err, apperr.CodeInternal, "打开应用选择框失败")
+	}
+	if strings.TrimSpace(appPath) == "" {
+		return nil // 用户取消
+	}
+	appAbs, err := security.Abs(appPath)
+	if err != nil {
+		return apperr.Wrap(err, apperr.CodeInputInvalid, "应用路径非法")
+	}
+	info, err := os.Stat(appAbs)
+	if err != nil || info.IsDir() {
+		return apperr.New(apperr.CodeInputInvalid, "选择的应用不存在或不是文件")
+	}
+	if !strings.EqualFold(filepath.Ext(appAbs), ".exe") {
+		return apperr.New(apperr.CodeInputInvalid, "请选择 .exe 应用程序")
+	}
+	cmd := exec.Command(appAbs, abs)
+	if err := cmd.Start(); err != nil {
+		b.warnPathAction("指定应用打开失败", abs, err)
+		return apperr.Wrap(err, apperr.CodeInternal, "无法用指定应用打开文件")
+	}
+	go func() { _ = cmd.Wait() }()
 	return nil
 }
 
